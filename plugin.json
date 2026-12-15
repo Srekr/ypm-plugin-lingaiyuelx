@@ -3,7 +3,7 @@
   "name": "小林的音源扩展",
   "version": "0.3.7-ypm.1",
   "author": "Linmord",
-  "repository": "https://github.com/Linmord/ypm-plugin-lingaiyuelx",
+  "repository": "https://github.com/Srekr/ypm-plugin-lingaiyuelx",
   "minAppVersion": "3.0.0",
   "description": "小林的音源扩展 · 引入多平台用户联网数据、歌曲评论与三方音源能力 · 控制台 127.0.0.1:47800",
   "main": "index.js",
