@@ -460,17 +460,35 @@ export async function detail(value) {
 //  2) confirm 后登录态通常不在响应体里：要么在 check 响应的 Set-Cookie，要么给 redirect_url
 //     需要再请求一次让服务端下发 cookie。两种情况都要处理。
 //  3) error_code=7 是限流，要冷却后继续，不能判失败；2046 是二次验证，要明确提示用户。
-let flow = null; // { token, cookieHeader, expiresAt, created }
+let flow = null; // { token, cookieHeader, expiresAt, created, lastDiag, confirmMisses }
 
+// 诊断日志走宿主 console.log → server.mjs 会同步镜像到 %TEMP%\ypm-probe.log
+function qdiag(msg) {
+  try { console.log('[qishui-login] ' + msg); } catch { /* 忽略 */ }
+}
+
+// 参考 guowenye/qishui-api：undici 可能把多条 Set-Cookie 合并，
+// 必须同时用 getSetCookie() 与正则从原始串里捞 sessionid。
 function setCookies(headers) {
   const jar = {};
-  const lines = typeof headers.getSetCookie === 'function' ? headers.getSetCookie() : [];
+  let lines = typeof headers.getSetCookie === 'function' ? headers.getSetCookie() : [];
+  if (!lines.length) {
+    const raw = headers.get('set-cookie');
+    if (raw) lines = [raw];
+  }
   for (const line of lines) {
     const first = String(line).split(';')[0];
     const i = first.indexOf('=');
     if (i > 0) jar[first.slice(0, i).trim()] = first.slice(i + 1).trim();
   }
   return jar;
+}
+
+function sessionIdFromSetCookie(headers) {
+  const chunks = typeof headers.getSetCookie === 'function' ? headers.getSetCookie() : [];
+  const raw = chunks.length ? chunks.join('; ') : str(headers.get('set-cookie'));
+  const match = raw.match(/(?:^|[;,\s]*)sessionid(?:_ss)?=([^;,\s]+)/i);
+  return match ? decodeURIComponent(match[1]) : '';
 }
 
 function cookieHeaderOf(jar) {
@@ -502,7 +520,7 @@ export async function qrStart() {
   if (!qrcode) fail('failed', '汽水音乐未返回二维码图片');
   // 保存创建码时下发的 cookie，轮询必须带回（参考实现一致）
   const cookieHeader = cookieHeaderOf(setCookies(response.headers));
-  flow = { token, cookieHeader, expiresAt: Date.now() + 180000, created: Date.now() };
+  flow = { token, cookieHeader, expiresAt: Date.now() + 180000, created: Date.now(), lastDiag: '', confirmRetries: 0 };
   return { token, qr: qrcode, expiresAt: flow.expiresAt };
 }
 
@@ -515,29 +533,25 @@ function cookieJar(text) {
   return jar;
 }
 
-// 有些实现 confirm 后只给 redirect_url，需要真正请求一次让 Set-Cookie 落到响应头
+// 有些实现 confirm 后只给 redirect_url，需要真正请求一次让 Set-Cookie 落到响应头。
+// 用 redirect:'follow' 让 undici 自动跟随整条 302 链并合并各跳的 Set-Cookie。
 async function cookiesFromRedirect(url, baseJar) {
   const jar = {};
   if (!/^https?:\/\//i.test(String(url || ''))) return jar;
+  qdiag('跟随 redirect_url: ' + String(url).slice(0, 120));
   try {
     const response = await fetch(url, {
-      headers: { 'User-Agent': BROWSER_AGENT, Cookie: cookieHeaderOf(baseJar) },
-      redirect: 'manual',
-      signal: AbortSignal.timeout(15000),
+      headers: { 'User-Agent': BROWSER_AGENT, Cookie: cookieHeaderOf(baseJar), Referer: 'https://api.qishui.com/' },
+      redirect: 'follow',
+      signal: AbortSignal.timeout(20000),
     });
     Object.assign(jar, setCookies(response.headers));
-    // 手动跟随一跳（Location 可能是相对路径）
-    const location = response.headers.get('location');
-    if (location && response.status >= 300 && response.status < 400) {
-      const next = new URL(location, url).toString();
-      const second = await fetch(next, {
-        headers: { 'User-Agent': BROWSER_AGENT, Cookie: cookieHeaderOf({ ...baseJar, ...jar }) },
-        redirect: 'manual',
-        signal: AbortSignal.timeout(15000),
-      });
-      Object.assign(jar, setCookies(second.headers));
-    }
-  } catch { /* 跟随后仍可能拿不到，交给调用方判断 */ }
+    const sid = sessionIdFromSetCookie(response.headers);
+    if (sid) jar.sessionid = sid;
+    qdiag('redirect 后 cookie 字段: ' + Object.keys(jar).join(',') + ' sid=' + (sid ? '有' : '无'));
+  } catch (e) {
+    qdiag('redirect 失败: ' + (e && e.message ? e.message : String(e)));
+  }
   return jar;
 }
 
@@ -561,38 +575,71 @@ export async function qrCheck(token) {
   const response = await fetch(PC + '/passport/web/check_qrconnect/?' + queryString(q), {
     method: 'POST', headers, body: form.toString(), signal: AbortSignal.timeout(15000),
   });
+  const rawCookies = typeof response.headers.getSetCookie === 'function'
+    ? response.headers.getSetCookie().join('; ') : str(response.headers.get('set-cookie'));
   if (!response.ok) fail('failed', '汽水音乐登录检查失败（HTTP ' + response.status + '）');
   const body = await response.json().catch(() => ({}));
   const data = obj(body.data) ? body.data : body;
   const error = Math.trunc(num(pick(data.error_code, body.error_code, body.status_code)));
   const status = str(pick(data.status, data.qr_status, body.status)).toLowerCase();
+  const sidInHeader = sessionIdFromSetCookie(response.headers);
+  // 只在状态变化时记日志，避免两分钟刷屏；确认相关一定记
+  const diag = 'status=' + status + ' error=' + error + ' sidHeader=' + (sidInHeader ? '有' : '无')
+    + ' redirect=' + (str(pick(data.redirect_url, body.redirect_url)) ? '有' : '无')
+    + ' bodyKeys=' + Object.keys(data).join('|');
+  if (diag !== flow.lastDiag) { qdiag(diag); flow.lastDiag = diag; }
   if (error === 7) return { status: 'waiting' }; // 限流：冷却后继续轮询
   if (error === 2046) return { status: 'needVerify' }; // 二次验证：提示用户去手机端完成
   if (['expired', 'cancelled', 'canceled', 'timeout', '-1', '2'].includes(status) || error === 2 || error === 10001) {
     flow = null;
     return { status: 'expired' };
   }
-  if (['1', 'scanned', 'scaned'].includes(status)) return { status: 'scanned' };
-  if (status === 'new' || status === 'unscanned' || status === '0') return { status: 'waiting' };
-  if (!['confirmed', '3', 'success', 'confirm'].includes(status)) return { status: 'waiting' };
 
-  // ---- 已确认：多路径收集登录态 ----
+  // ---- 收集登录态 ----
+  // 注意：确认后服务端可能给 status='3'/confirmed，也可能只给 redirect_url / Set-Cookie，
+  // 所以只要这三样里出现任意登录态线索就进入收集，不再死等某个固定 status。
   const baseJar = Object.assign({}, cookieJar(flow.cookieHeader));
   Object.assign(baseJar, setCookies(response.headers));
-  // 响应体里的 cookie 字符串 / sessionid 字段
+  if (sidInHeader) baseJar.sessionid = sidInHeader;
   const inlineCookie = str(pick(data.session_cookie, data.cookie, body.session_cookie, body.cookie));
   if (inlineCookie) Object.assign(baseJar, cookieJar(inlineCookie));
   const inlineSid = str(pick(data.sessionid, data.session_id, data.sid, body.sessionid, body.session_id,
     data.auth && data.auth.sessionid, body.auth && body.auth.sessionid));
   if (inlineSid) baseJar.sessionid = inlineSid;
-  // 跟随 redirect_url 让服务端下发登录 cookie
   const redirectUrl = str(pick(data.redirect_url, body.redirect_url, data.next, body.next));
+  const confirmed = ['confirmed', '3', 'success', 'confirm'].includes(status);
+  const hasLoginClue = Boolean(sidInHeader || inlineSid || inlineCookie || redirectUrl);
+  if (!confirmed && !hasLoginClue) {
+    if (['1', 'scanned', 'scaned'].includes(status)) return { status: 'scanned' };
+    return { status: 'waiting' };
+  }
+  qdiag('进入登录态收集: confirmed=' + confirmed + ' 线索=' + (hasLoginClue ? '有' : '无'));
   if (redirectUrl && !sessionIdFrom(baseJar)) Object.assign(baseJar, await cookiesFromRedirect(redirectUrl, baseJar));
-  const sessionId = sessionIdFrom(baseJar);
+  let sessionId = sessionIdFrom(baseJar);
+  // confirm 已到、但 cookie 偶尔晚一拍：再请求同一个 check 端点 2 次拿 Set-Cookie（不换 token）
+  if (!sessionId && confirmed && flow.confirmRetries < 2) {
+    flow.confirmRetries = (flow.confirmRetries || 0) + 1;
+    qdiag('确认后暂未拿到 sessionid，第 ' + flow.confirmRetries + ' 次复查');
+    try {
+      const again = await fetch(PC + '/passport/web/check_qrconnect/?' + queryString(q), {
+        method: 'POST', headers, body: form.toString(), signal: AbortSignal.timeout(15000),
+      });
+      Object.assign(baseJar, setCookies(again.headers));
+      const sidAgain = sessionIdFromSetCookie(again.headers);
+      if (sidAgain) baseJar.sessionid = sidAgain;
+      const againBody = await again.json().catch(() => ({}));
+      const ad = obj(againBody.data) ? againBody.data : againBody;
+      const sidBody = str(pick(ad.sessionid, ad.session_id, ad.auth && ad.auth.sessionid, ad.cookie));
+      if (sidBody && sidBody.indexOf('=') < 0) baseJar.sessionid = sidBody;
+      else if (sidBody) Object.assign(baseJar, cookieJar(sidBody));
+      sessionId = sessionIdFrom(baseJar);
+    } catch { /* 复查失败走下面的提示 */ }
+  }
   if (!sessionId) {
-    // 明确报错，避免静默继续轮询导致「确认后没反应」
+    qdiag('确认后仍无 sessionid，rawCookies=' + String(rawCookies).slice(0, 200));
     fail('loginState', '已确认登录，但汽水音乐没有返回登录态。请在手机上完成安全验证后重试，或改用控制台里的「Cookie 登录」。');
   }
+  qdiag('登录成功，sessionid=' + String(sessionId).slice(0, 8) + '...');
   const cookie = cookieHeaderOf(baseJar);
   // 先落地会话，再拉昵称（拉昵称要用新 cookie，signed() 读的正是 session）
   session = { sessionId, cookie, nickname: '汽水音乐用户', updatedAt: Date.now() };

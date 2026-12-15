@@ -23,6 +23,8 @@
   "复制歌曲直链": "Copier le lien direct de la chanson",
   "在网易云音乐网页打开": "Ouvrir sur NetEase Cloud Music",
   "已扫码，请在手机上确认登录": "Code scanné. Confirmez la connexion sur votre téléphone",
+  "等待扫码：请务必用抖音 App 扫码（汽水 App 扫码程序收不到确认）": "En attente : scannez avec l’application Douyin (l’application Qishui n’est pas détectée)",
+  "请用「抖音 App」扫码登录（不要用汽水 App，否则程序无法完成登录）": "Scannez avec l’application Douyin (pas l’application Qishui, sinon la connexion échouera)",
   "等待手机端完成安全验证…": "En attente de la vérification de sécurité sur votre téléphone…",
   "已扫码，请在手机抖音 App 里完成安全验证（可能需要输入验证码）": "Code scanné. Effectuez la vérification de sécurité dans l’application Douyin (un code peut être demandé)",
   "我的云盘": "Ma musique dans le cloud",

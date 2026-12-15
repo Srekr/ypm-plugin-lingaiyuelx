@@ -52,7 +52,7 @@ export async function signIn() {
       const started = await call('/api/qishui/qr', { method: 'POST' });
       lastToken = started.token;
       lastQr = started.qr;
-      host.signInPrompt({ qr: lastQr, text: t('请用「抖音 App」扫码，并在手机上确认登录') });
+      host.signInPrompt({ qr: lastQr, text: t('请用「抖音 App」扫码登录（不要用汽水 App，否则程序无法完成登录）') });
       const created = Date.now();
       let expired = false;
       // 单个二维码轮询约 2 分钟，之后换新码。2.5s 间隔对齐上游，避免触发限流。
@@ -66,7 +66,7 @@ export async function signIn() {
           throw e; // loginState 等明确错误直接呈现给用户，不再静默重试
         }
         if (r.status === 'waiting') {
-          host.signInPrompt({ qr: lastQr, text: t('等待扫码：请用抖音 App 扫码') });
+          host.signInPrompt({ qr: lastQr, text: t('等待扫码：请务必用抖音 App 扫码（汽水 App 扫码程序收不到确认）') });
         } else if (r.status === 'scanned') {
           host.signInPrompt({ qr: lastQr, text: t('已扫码，请在手机上确认登录') });
         } else if (r.status === 'needVerify') {
