@@ -65,6 +65,7 @@ let session = null; // { sessionId, cookie, nickname, avatar, updatedAt }
 
 export function init(dataDir) {
   SESSION_FILE = path.join(dataDir, 'qishui-session.json');
+  QR_DEVICE_FILE = path.join(dataDir, 'qishui-device.json');
   if (existsSync(SESSION_FILE)) {
     try { session = JSON.parse(readFileSync(SESSION_FILE, 'utf8')); } catch { session = null; }
   }
@@ -96,6 +97,90 @@ export function currentAccount() {
 export function clearSession() {
   session = null;
   saveSession();
+}
+
+// ---------------- 扫码登录设备身份（对齐 libresoda / Meting-API）----------------
+// 护照服务按 device_id 做风控：每次二维码都换随机设备会被判异常，扫码后一路 error_code=7。
+// 因此 device_id(16位数字) / install_id(15位数字) 必须持久化复用。
+let QR_DEVICE_FILE = '';
+let qrDevice = null;
+
+function digits(len) {
+  let out = '';
+  while (out.length < len) {
+    const b = randomBytes(Math.ceil(len / 2));
+    for (const byte of b) {
+      // 0-9，避免前导 0
+      out += String(byte % 10);
+      if (out.length >= len) break;
+    }
+  }
+  return out;
+}
+
+function loadOrCreateDevice() {
+  if (qrDevice) return qrDevice;
+  if (QR_DEVICE_FILE && existsSync(QR_DEVICE_FILE)) {
+    try {
+      const d = JSON.parse(readFileSync(QR_DEVICE_FILE, 'utf8'));
+      if (d && /^\d{16}$/.test(d.device_id) && /^\d{15}$/.test(d.install_id)) {
+        qrDevice = d;
+        return qrDevice;
+      }
+    } catch { /* 重新生成 */ }
+  }
+  qrDevice = { device_id: digits(16), install_id: digits(15) };
+  if (QR_DEVICE_FILE) {
+    try { writeFileSync(QR_DEVICE_FILE, JSON.stringify(qrDevice), 'utf8'); } catch { /* 忽略 */ }
+  }
+  return qrDevice;
+}
+
+function randomBizTraceId() {
+  return randomBytes(4).toString('hex'); // 8 hex
+}
+
+function randomMsToken() {
+  // 88 字节 base64url 无填充 + '=='（对齐 Meting-API）
+  return randomBytes(88).toString('base64url') + '==';
+}
+
+function randomUuid() {
+  const b = randomBytes(16);
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const h = b.toString('hex');
+  return h.slice(0, 8) + '-' + h.slice(8, 12) + '-' + h.slice(12, 16) + '-' + h.slice(16, 20) + '-' + h.slice(20);
+}
+
+// 护照请求的完整公共参数（对齐 libresoda common_params）
+function passportCommonParams(sessionObj, bizTraceId) {
+  const dev = loadOrCreateDevice();
+  return {
+    passport_jssdk_version: '2.4.13',
+    passport_jssdk_type: 'normal',
+    is_from_ttaccountsdk: '1',
+    aid: '386088',
+    language: 'zh',
+    account_sdk_source: 'web',
+    p_js_v: '2.4.13',
+    p_js_t: 'pro',
+    p_zt: '3.3.5',
+    p_ver: '1.0.29',
+    request_host: 'app%3A%2F%2Fresources',
+    p_bd: '1.0.0.41',
+    is_new_login: '1',
+    is_from_iesaccountsaas: '1',
+    device_platform: 'PC',
+    version_code: '3.5.2',
+    account_sdk_source_info: '00',
+    biz_trace_id: bizTraceId,
+    device_id: dev.device_id,
+    install_id: dev.install_id,
+    did: dev.device_id,
+    iid: dev.install_id,
+    msToken: sessionObj.msToken,
+  };
 }
 
 function accountCookie() {
@@ -500,42 +585,48 @@ function sessionIdFrom(jar) {
   return str(pick(jar.sessionid, jar.sessionid_ss, jar.sid));
 }
 
+// 对齐 libresoda create_qr：完整公共参数 + passport 头 + 持久设备身份。
+// 关键：二维码内容必须是服务端下发的 qrcode_index_url 原样。浏览器打开它显示 404
+// 是网页行为，与 App 扫码无关；改写 scan_login 虽能在浏览器打开，但手机确认后
+// 服务端永远停在 scanned（libresoda 实测踩过，勿再改回）。
 export async function qrStart() {
-  const q = {
-    aid: '386088', passport_jssdk_version: '2.4.13', passport_jssdk_type: 'normal',
-    is_from_ttaccountsdk: '1', next: 'https://api.qishui.com',
-    need_logo: 'false', need_short_url: 'false', is_new_login: '1',
-    iid: '27960026095955', version_code: '30020100',
+  // 防重入：若上一个码还有效且刚生成（<3 秒），直接复用，避免重复点登录
+  // 或前端异常刷新时不断生成新码、把正在轮询的 flow 冲掉（表现为每秒一个码）。
+  if (flow && flow.token && Date.now() < flow.expiresAt && Date.now() - flow.created < 3000) {
+    return { token: flow.token, qr: flow.qr, expiresAt: flow.expiresAt };
+  }
+  const bizTraceId = randomBizTraceId();
+  const msToken = randomMsToken();
+  const verifyPortraitId = randomUuid() + '.login';
+  const params = passportCommonParams({ msToken }, bizTraceId);
+  Object.assign(params, {
+    next: PC, need_logo: 'false', need_short_url: 'false', is_new_login: '1',
+  });
+  const headers = {
+    'User-Agent': PC_AGENT,
+    'Accept': 'application/json, text/javascript',
+    'x-tt-passport-verify-portrait': verifyPortraitId,
+    'x-tt-passport-trace-id': bizTraceId,
   };
-  const response = await fetch(PC + '/passport/web/get_qrcode/?' + queryString(q), {
-    headers: { 'User-Agent': BROWSER_AGENT, Accept: 'application/json', Referer: 'https://api.qishui.com/' },
+  const response = await fetch(PC + '/passport/web/get_qrcode/?' + queryString(params), {
+    headers,
     signal: AbortSignal.timeout(20000),
   });
   if (!response.ok) fail('failed', '汽水音乐未返回登录二维码，请稍后重试（HTTP ' + response.status + '）');
   const body = await response.json().catch(() => ({}));
   const data = obj(body.data) ? body.data : body;
-  let token = str(data.token);
+  const token = str(data.token);
   if (!token) fail('failed', '汽水音乐未返回登录二维码，请稍后重试');
-
-  // 服务端下发的 qrcode_index_url（sdk-next）自 2026-09 起指向 404 页面，
-  // 直接用它当二维码内容会让抖音/汽水 App 扫码显示 404。
-  // 正确做法（Mineradio / DSH Music 等一致）：从 index_url 抽出 token，
-  // 自己拼官方 PC 扫码路由 scan_login —— 这个路由当前可用（实测 HTTP 200）。
-  const indexUrl = str(data.qrcode_index_url || data.qrcode_index || data.qr_url);
-  if (indexUrl) {
-    try {
-      token = str(new URL(indexUrl).searchParams.get('token')) || token;
-    } catch { /* 解析失败则沿用 data.token */ }
-  }
-  const computerName = 'YPM-' + Math.random().toString(36).slice(2, 10).toUpperCase();
-  const scanUrl = 'https://bff-pc.qishui.com/light/invoke/scan_login?'
-    + 'token=' + encodeURIComponent(token)
-    + '&os=windows&computer_name=' + encodeURIComponent(computerName);
-  qdiag('二维码链接(scan_login): ' + scanUrl.slice(0, 160) + ' token=' + token.slice(0, 12) + '...');
-
-  // 保存创建码时下发的 cookie，轮询必须带回（参考实现一致）
+  // 二维码内容 = qrcode_index_url 原样（去掉两端空白，不做任何改写）
+  const scanUrl = str(data.qrcode_index_url || '').trim();
+  if (!scanUrl) fail('failed', '汽水音乐未返回二维码地址');
   const cookieHeader = cookieHeaderOf(setCookies(response.headers));
-  flow = { token, cookieHeader, expiresAt: Date.now() + 180000, created: Date.now(), lastDiag: '', confirmRetries: 0 };
+  const isFrontier = data.is_frontier === true;
+  qdiag('二维码(index_url原样): ' + scanUrl.slice(0, 130) + ' token=' + token.slice(0, 12) + '... is_frontier=' + isFrontier);
+  flow = {
+    token, qr: scanUrl, cookieHeader, msToken, verifyPortraitId, isFrontier,
+    expiresAt: Date.now() + 180000, created: Date.now(), lastDiag: '', confirmRetries: 0, lastCheckAt: 0,
+  };
   return { token, qr: scanUrl, expiresAt: flow.expiresAt };
 }
 
@@ -573,62 +664,80 @@ async function cookiesFromRedirect(url, baseJar) {
 export async function qrCheck(token) {
   if (!flow || flow.token !== token) return { status: 'expired' };
   if (Date.now() >= flow.expiresAt) { flow = null; return { status: 'expired' }; }
-  const q = {
-    aid: '386088', passport_jssdk_version: '2.4.13', passport_jssdk_type: 'normal',
-    is_from_ttaccountsdk: '1', iid: '27960026095955', version_code: '30020100',
-  };
+  // 服务端限流冷却：5 秒内直接返回上次的等待状态，不再打服务端（对齐 libresoda）
+  const now = Date.now();
+  if (flow.cooldownUntil && now < flow.cooldownUntil) return { status: 'waiting' };
+  if (now - (flow.lastCheckAt || 0) < 2500) return { status: 'waiting' }; // 最小轮询间隔
+  flow.lastCheckAt = now;
+
+  const bizTraceId = randomBizTraceId();
+  const q = passportCommonParams(flow, bizTraceId);
   const form = new URLSearchParams({
-    token, need_logo: 'false', need_short_url: 'false', is_frontier: 'true',
-    is_new_login: '1', next: 'https://api.qishui.com',
+    need_logo: 'false', need_short_url: 'false',
+    is_frontier: flow.isFrontier ? 'true' : 'false', // 原样回传，不硬编码
+    token, is_new_login: '1', next: PC,
   });
+  const bodyStr = form.toString();
   const headers = {
-    'User-Agent': BROWSER_AGENT,
+    'User-Agent': PC_AGENT,
+    'Accept': 'application/json, text/javascript',
     'Content-Type': 'application/x-www-form-urlencoded',
-    Referer: 'https://api.qishui.com/',
+    'x-tt-passport-verify-portrait': flow.verifyPortraitId,
+    'x-tt-passport-trace-id': bizTraceId,
+    'x-ss-stub': createHash('md5').update(bodyStr).digest('hex').toUpperCase(),
   };
   if (flow.cookieHeader) headers.Cookie = flow.cookieHeader;
   const response = await fetch(PC + '/passport/web/check_qrconnect/?' + queryString(q), {
-    method: 'POST', headers, body: form.toString(), signal: AbortSignal.timeout(15000),
+    method: 'POST', headers, body: bodyStr, signal: AbortSignal.timeout(15000),
   });
   const rawCookies = typeof response.headers.getSetCookie === 'function'
     ? response.headers.getSetCookie().join('; ') : str(response.headers.get('set-cookie'));
   if (!response.ok) fail('failed', '汽水音乐登录检查失败（HTTP ' + response.status + '）');
-  const body = await response.json().catch(() => ({}));
-  const data = obj(body.data) ? body.data : body;
-  const error = Math.trunc(num(pick(data.error_code, body.error_code, body.status_code)));
-  const status = str(pick(data.status, data.qr_status, body.status)).toLowerCase();
+  const payload = await response.json().catch(() => ({}));
+  const data = obj(payload.data) ? payload.data : payload;
+  const error = Math.trunc(num(pick(data.error_code, payload.error_code, payload.status_code)));
+  const status = str(pick(data.status, data.qr_status, payload.status)).toLowerCase();
+
+  // 累积本次响应里的 cookie（get_qrcode 的 + check 的 + 响应体里的 sessionid）
+  const baseJar = Object.assign({}, cookieJar(flow.cookieHeader));
+  Object.assign(baseJar, setCookies(response.headers));
   const sidInHeader = sessionIdFromSetCookie(response.headers);
-  // 只在状态变化时记日志，避免两分钟刷屏；确认相关一定记
+  if (sidInHeader) baseJar.sessionid = sidInHeader;
+  const inlineCookie = str(pick(data.session_cookie, data.cookie, payload.session_cookie, payload.cookie));
+  if (inlineCookie) Object.assign(baseJar, cookieJar(inlineCookie));
+  const inlineSid = str(pick(data.sessionid, data.session_id, data.sid, payload.sessionid, payload.session_id,
+    data.auth && data.auth.sessionid, payload.auth && payload.auth.sessionid));
+  if (inlineSid && inlineSid.indexOf('=') < 0) baseJar.sessionid = inlineSid;
+  else if (inlineSid) Object.assign(baseJar, cookieJar(inlineSid));
+  flow.cookieHeader = cookieHeaderOf(baseJar); // 回写，供后续复查/redirect 使用
+
+  // 只在状态变化时记日志，避免刷屏；确认相关一定记
   const diag = 'status=' + status + ' error=' + error + ' sidHeader=' + (sidInHeader ? '有' : '无')
-    + ' redirect=' + (str(pick(data.redirect_url, body.redirect_url)) ? '有' : '无')
+    + ' sidBody=' + (inlineSid ? '有' : '无')
+    + ' redirect=' + (str(pick(data.redirect_url, payload.redirect_url)) ? '有' : '无')
     + ' bodyKeys=' + Object.keys(data).join('|');
   if (diag !== flow.lastDiag) { qdiag(diag); flow.lastDiag = diag; }
-  if (error === 7) return { status: 'waiting' }; // 限流：冷却后继续轮询
+
+  if (error === 7) { flow.cooldownUntil = Date.now() + 5000; return { status: 'waiting' }; } // 限流：5s 冷却
   if (error === 2046) return { status: 'needVerify' }; // 二次验证：提示用户去手机端完成
-  if (['expired', 'cancelled', 'canceled', 'timeout', '-1', '2'].includes(status) || error === 2 || error === 10001) {
+  if (error === 2 || error === 10001 || ['expired', 'cancelled', 'canceled', 'timeout', '-1', '2'].includes(status)) {
     flow = null;
     return { status: 'expired' };
   }
 
-  // ---- 收集登录态 ----
-  // 注意：确认后服务端可能给 status='3'/confirmed，也可能只给 redirect_url / Set-Cookie，
-  // 所以只要这三样里出现任意登录态线索就进入收集，不再死等某个固定 status。
-  const baseJar = Object.assign({}, cookieJar(flow.cookieHeader));
-  Object.assign(baseJar, setCookies(response.headers));
-  if (sidInHeader) baseJar.sessionid = sidInHeader;
-  const inlineCookie = str(pick(data.session_cookie, data.cookie, body.session_cookie, body.cookie));
-  if (inlineCookie) Object.assign(baseJar, cookieJar(inlineCookie));
-  const inlineSid = str(pick(data.sessionid, data.session_id, data.sid, body.sessionid, body.session_id,
-    data.auth && data.auth.sessionid, body.auth && body.auth.sessionid));
-  if (inlineSid) baseJar.sessionid = inlineSid;
-  const redirectUrl = str(pick(data.redirect_url, body.redirect_url, data.next, body.next));
-  const confirmed = ['confirmed', '3', 'success', 'confirm'].includes(status);
-  const hasLoginClue = Boolean(sidInHeader || inlineSid || inlineCookie || redirectUrl);
+  // is_confirmed（对齐 libresoda）：status∈3/confirmed/success 或 logged_in 或 有 session_cookie
+  const confirmed = ['3', 'confirmed', 'success'].includes(status)
+    || data.logged_in === true || payload.logged_in === true
+    || data.session_cookie !== undefined || payload.session_cookie !== undefined;
+  const hasLoginClue = Boolean(sidInHeader || inlineSid || inlineCookie);
   if (!confirmed && !hasLoginClue) {
     if (['1', 'scanned', 'scaned'].includes(status)) return { status: 'scanned' };
     return { status: 'waiting' };
   }
   qdiag('进入登录态收集: confirmed=' + confirmed + ' 线索=' + (hasLoginClue ? '有' : '无'));
+
+  // 确认后跟一跳 redirect_url 把签名页会话里的 cookie 引出来
+  const redirectUrl = str(pick(data.redirect_url, payload.redirect_url, data.next, payload.next));
   if (redirectUrl && !sessionIdFrom(baseJar)) Object.assign(baseJar, await cookiesFromRedirect(redirectUrl, baseJar));
   let sessionId = sessionIdFrom(baseJar);
   // confirm 已到、但 cookie 偶尔晚一拍：再请求同一个 check 端点 2 次拿 Set-Cookie（不换 token）
@@ -636,8 +745,14 @@ export async function qrCheck(token) {
     flow.confirmRetries = (flow.confirmRetries || 0) + 1;
     qdiag('确认后暂未拿到 sessionid，第 ' + flow.confirmRetries + ' 次复查');
     try {
-      const again = await fetch(PC + '/passport/web/check_qrconnect/?' + queryString(q), {
-        method: 'POST', headers, body: form.toString(), signal: AbortSignal.timeout(15000),
+      const b2 = randomBizTraceId();
+      const q2 = passportCommonParams(flow, b2);
+      const h2 = Object.assign({}, headers, {
+        'x-tt-passport-trace-id': b2,
+        'x-ss-stub': createHash('md5').update(bodyStr).digest('hex').toUpperCase(),
+      });
+      const again = await fetch(PC + '/passport/web/check_qrconnect/?' + queryString(q2), {
+        method: 'POST', headers: h2, body: bodyStr, signal: AbortSignal.timeout(15000),
       });
       Object.assign(baseJar, setCookies(again.headers));
       const sidAgain = sessionIdFromSetCookie(again.headers);
