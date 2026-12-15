@@ -514,14 +514,29 @@ export async function qrStart() {
   if (!response.ok) fail('failed', '汽水音乐未返回登录二维码，请稍后重试（HTTP ' + response.status + '）');
   const body = await response.json().catch(() => ({}));
   const data = obj(body.data) ? body.data : body;
-  const token = str(data.token);
+  let token = str(data.token);
   if (!token) fail('failed', '汽水音乐未返回登录二维码，请稍后重试');
-  const qrcode = str(data.qrcode_index_url || data.qrcode);
-  if (!qrcode) fail('failed', '汽水音乐未返回二维码图片');
+
+  // 服务端下发的 qrcode_index_url（sdk-next）自 2026-09 起指向 404 页面，
+  // 直接用它当二维码内容会让抖音/汽水 App 扫码显示 404。
+  // 正确做法（Mineradio / DSH Music 等一致）：从 index_url 抽出 token，
+  // 自己拼官方 PC 扫码路由 scan_login —— 这个路由当前可用（实测 HTTP 200）。
+  const indexUrl = str(data.qrcode_index_url || data.qrcode_index || data.qr_url);
+  if (indexUrl) {
+    try {
+      token = str(new URL(indexUrl).searchParams.get('token')) || token;
+    } catch { /* 解析失败则沿用 data.token */ }
+  }
+  const computerName = 'YPM-' + Math.random().toString(36).slice(2, 10).toUpperCase();
+  const scanUrl = 'https://bff-pc.qishui.com/light/invoke/scan_login?'
+    + 'token=' + encodeURIComponent(token)
+    + '&os=windows&computer_name=' + encodeURIComponent(computerName);
+  qdiag('二维码链接(scan_login): ' + scanUrl.slice(0, 160) + ' token=' + token.slice(0, 12) + '...');
+
   // 保存创建码时下发的 cookie，轮询必须带回（参考实现一致）
   const cookieHeader = cookieHeaderOf(setCookies(response.headers));
   flow = { token, cookieHeader, expiresAt: Date.now() + 180000, created: Date.now(), lastDiag: '', confirmRetries: 0 };
-  return { token, qr: qrcode, expiresAt: flow.expiresAt };
+  return { token, qr: scanUrl, expiresAt: flow.expiresAt };
 }
 
 function cookieJar(text) {
