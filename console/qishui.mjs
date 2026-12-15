@@ -85,13 +85,46 @@ export function currentAccount() {
   // YesPlayMusic 宿主读的是 { id, name, imageUrl }，与网易云保持一致；
   // nickname/avatar 一并保留，方便控制台和调试识别。
   return {
-    id: session.sessionId,
+    id: session.userId || session.sessionId,
     name: nickname,
     nickname,
     imageUrl: session.avatar || '',
     avatar: session.avatar || '',
     provider: 'qishui',
   };
+}
+
+/**
+ * 拉取并持久化当前账号的昵称/头像。
+ * 正确端点是 /luna/pc/me（返回 my_info.nickname 等），不是 /luna/pc/user/profile。
+ * 宿主 UI 读 { name, imageUrl }，缺头像就会显示空白头像。
+ */
+export async function refreshProfile() {
+  if (!loggedIn()) return currentAccount();
+  // 头像 URL 带签名、约两天过期；十分钟内的资料直接复用，避免频繁打签名接口
+  if (session.profileAt && Date.now() - session.profileAt < 10 * 60 * 1000) return currentAccount();
+  let profile;
+  try { profile = await signed('/luna/pc/me', {}, null); }
+  catch { return currentAccount(); }
+  const u = pick(profile.my_info, profile.user, profile.data && profile.data.my_info, profile.data && profile.data.user, profile);
+  if (!obj(u)) return currentAccount();
+  const nickname = str(pick(u.nickname, u.name, u.user_name));
+  // 真实头像在 larger_avatar_url / medium_avatar_url / avatar_url 的 urls[0] 里
+  const thumb = [u.larger_avatar_url, u.medium_avatar_url, u.avatar_url, u.avatar_thumb].find((v) => {
+    if (typeof v === 'string') return Boolean(v);
+    if (!obj(v)) return false;
+    return (Array.isArray(v.urls) && typeof v.urls[0] === 'string') || (Array.isArray(v.url_list) && typeof v.url_list[0] === 'string');
+  });
+  const urls = obj(thumb) ? (list(thumb.urls || thumb.url_list)) : [];
+  const avatar = str(urls[0] || (typeof thumb === 'string' ? thumb : '') || pick(u.avatar, u.avatar_url, u.head_url, u.headimgurl, u.image_url, u.portrait));
+  let changed = false;
+  if (nickname && nickname !== session.nickname) { session.nickname = nickname; changed = true; }
+  if (avatar && avatar !== session.avatar) { session.avatar = avatar; changed = true; }
+  const uid = str(u.id);
+  if (uid && uid !== session.userId) { session.userId = uid; changed = true; }
+  session.profileAt = Date.now();
+  if (changed) saveSession();
+  return currentAccount();
 }
 
 export function clearSession() {
@@ -856,15 +889,10 @@ export async function qrCheck(token) {
   }
   qdiag('登录成功，sessionid=' + String(sessionId).slice(0, 8) + '...');
   const cookie = cookieHeaderOf(baseJar);
-  // 先落地会话，再拉昵称（拉昵称要用新 cookie，signed() 读的正是 session）
+  // 先落地会话，再用新 cookie 拉账号资料（signed() 读的正是 session）
   session = { sessionId, cookie, nickname: '汽水音乐用户', updatedAt: Date.now() };
-  try {
-    const profile = await signed('/luna/pc/user/profile', {}, null);
-    const u = obj(profile.user) ? profile.user : (obj(profile.data) && obj(profile.data.user) ? profile.data.user : profile);
-    const nickname = str(pick(u && u.nickname, u && u.name));
-    if (nickname) session.nickname = nickname;
-  } catch { /* 昵称拿不到不影响登录 */ }
   saveSession();
+  await refreshProfile();
   flow = null;
   return { status: 'confirmed', account: currentAccount() };
 }
@@ -882,12 +910,7 @@ export async function loginWithCookie(cookieText) {
   if (!sessionId) fail('signIn', 'Cookie 中缺少 sessionid，请重新复制');
   session = { sessionId, cookie, nickname: '汽水音乐用户', updatedAt: Date.now() };
   saveSession();
-  // 验证并取昵称
-  try {
-    const profile = await signed('/luna/pc/user/profile', {}, null);
-    const u = obj(profile.user) ? profile.user : (obj(profile.data) && obj(profile.data.user) ? profile.data.user : profile);
-    const nickname = str(pick(u && u.nickname, u && u.name));
-    if (nickname) { session.nickname = nickname; saveSession(); }
-  } catch { /* 保留手工登录 */ }
+  // 用真实账号接口校验登录态并取昵称/头像
+  await refreshProfile();
   return currentAccount();
 }

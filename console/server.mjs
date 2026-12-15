@@ -742,7 +742,8 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { track: await qishui.detail(url.searchParams.get('id') || '') });
     }
     if (url.pathname === '/api/qishui/account') {
-      return json(res, 200, { account: qishui.currentAccount() });
+      // 昵称/头像存在 /luna/pc/me，登录时可能没取到，这里补拉一次（十分钟内复用缓存）
+      return json(res, 200, { account: await qishui.refreshProfile() });
     }
     if (url.pathname === '/api/qishui/playlists') {
       return json(res, 200, { playlists: await qishui.playlists() });
@@ -763,6 +764,9 @@ const server = http.createServer(async (req, res) => {
     }
     if (url.pathname === '/api/qishui/check') {
       const r = await qishui.qrCheck(url.searchParams.get('token') || '');
+      // 控制台扫码登录不经过插件 signIn，这里也要把当前音源切到汽水，
+      // 否则插件侧 activeAccountProvider 还指向旧平台，音乐库/歌单读不到。
+      if (r?.status === 'confirmed') writeSettings({ ...readSettings(), activeProvider: 'qishui' });
       return json(res, 200, r);
     }
     if (url.pathname === '/api/qishui/cancel' && req.method === 'POST') {

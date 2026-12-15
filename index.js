@@ -90,11 +90,15 @@ function homeOrder() {
  */
 function activeAccountProvider() {
   const raw = typeof host.setting === 'function' ? host.setting('activeProvider') : '';
-  const name = String(raw || '').trim();
-  if (PROVIDERS.includes(name)) return name;
-  // 没手动选过时用最近登录的平台
+  const configured = String(raw || '').trim();
+  const skip = hidden();
+  // 显式设置优先；其次用 account() 实际展示的那个账号（控制台扫码登录时
+  // lastSignInProvider 仍是旧平台，不能拿它当当前音源）
+  if (PROVIDERS.includes(configured) && !skip.includes(configured)) return configured;
+  const shown = store.get('shownProvider');
+  if (PROVIDERS.includes(shown) && !skip.includes(shown)) return shown;
   const recent = store.get('lastSignInProvider');
-  return PROVIDERS.includes(recent) ? recent : '';
+  return PROVIDERS.includes(recent) && !skip.includes(recent) ? recent : '';
 }
 
 function target(value) {
@@ -316,37 +320,40 @@ export async function artist({ id }) {
  * 这里只聚合当前账号所属音源的数据。
  */
 export async function library({ kind = "tracks", offset = 0 } = {}) {
-  const name = activeAccountProvider() || PRIMARY;
-  const api = registry[name];
-  if (!api) throw Object.assign(new Error(t("未知音源")), { code: "unsupported" });
-
-  if (kind === "tracks") {
-    if (typeof api.liked !== "function") return { tracks: [], more: false };
-    const page = await api.liked({ offset });
-    return { tracks: (page.tracks || []).map((x) => tagTrack(name, x)), more: Boolean(page.more) };
+  const preferred = activeAccountProvider() || PRIMARY;
+  const skip = hidden();
+  const order = [preferred, ...PROVIDERS.filter((x) => x !== preferred && !skip.includes(x))];
+  const empty = { [kind]: [], more: false };
+  for (const name of order) {
+    const api = registry[name];
+    if (!api || skip.includes(name)) continue;
+    let out;
+    try {
+      if (kind === "tracks") {
+        if (typeof api.liked !== "function") continue;
+        const page = await api.liked({ offset });
+        out = { tracks: (page.tracks || []).map((x) => tagTrack(name, x)), more: Boolean(page.more) };
+      } else if (kind === "albums") {
+        if (typeof api.savedAlbums !== "function") continue;
+        const list = await api.savedAlbums({ offset });
+        // 兼容两种 provider 返回：老路径直接给数组，新路径给 {albums, more}。
+        const albums = (Array.isArray(list) ? list : (list?.albums || [])).map((x) => tagAlbum(name, x));
+        out = { albums, more: Array.isArray(list) ? Boolean(list.more) : Boolean(list?.more) };
+      } else if (kind === "playlists") {
+        if (typeof api.playlists !== "function") continue;
+        const list = await api.playlists();
+        out = { playlists: (Array.isArray(list) ? list : []).map((x) => tagPlaylist(name, x)), more: false };
+      } else {
+        // 关注的歌手接口两个音源都没有，返回空而不是报错
+        return { artists: [], more: false };
+      }
+    } catch (_) {
+      continue; // 这个音源没登录/请求失败，换下一个
+    }
+    const rows = out[kind] || [];
+    if (rows.length || out.more) return out;
   }
-
-  if (kind === "albums") {
-    if (typeof api.savedAlbums !== "function") return { albums: [], more: false };
-    const list = await api.savedAlbums({ offset });
-    // 兼容两种 provider 返回：老路径直接给数组（收藏专辑修复），新路径给 {albums, more}。
-    const albums = (Array.isArray(list) ? list : (list?.albums || [])).map((x) => tagAlbum(name, x));
-    const more = Array.isArray(list) ? Boolean(list.more) : Boolean(list?.more);
-    return { albums, more };
-  }
-
-  if (kind === "artists") {
-    // 两个音源都没有「关注的歌手」接口，返回空而不是报错
-    return { artists: [], more: false };
-  }
-
-  if (kind === "playlists") {
-    if (typeof api.playlists !== "function") return { playlists: [], more: false };
-    const list = await api.playlists();
-    return { playlists: (Array.isArray(list) ? list : []).map((x) => tagPlaylist(name, x)), more: false };
-  }
-
-  return { more: false };
+  return empty;
 }
 export async function playlists() {
   // 只显示当前账号所属平台的歌单；切换账号后这里跟着变
