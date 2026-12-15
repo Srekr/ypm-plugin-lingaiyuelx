@@ -456,6 +456,48 @@ export async function stream({ id: value, quality = 'high' }) {
     if (!luoxue.listScripts().length) return null;
     const detail = await describe(provider, id).catch(() => null);
     if (!detail) return null;
+    // 回落也要跟随设置：洛雪按 128k / 320k / flac / flac24bit 分档，
+    // 以前写死 320k，等于把用户选的 Hi-Res 悄悄降级。
+    const band = {
+      standard: '128k', high: '320k', lossless: 'flac', hires: 'flac24bit',
+    }[readQuality(provider, quality)] || '320k';
+    const wrap = (hit, title) => {
+      console.warn('[fallback] ' + title + ' 从「' + hit.from + '」取到地址（' + band + '）');
+      // 按实际拿到的地址回报：脚本给 flac 时不能再写 mp3/320k，否则界面显示的是假的
+      const ext = (String(hit.url).split('?')[0].match(/\.(flac|mp3|m4a|ogg|aac)$/i) || [])[1] || '';
+      const type = ext ? ext.toLowerCase() : 'mp3';
+      const lossless = type === 'flac';
+      return {
+        url: hit.url,
+        type,
+        quality: lossless ? (band === 'flac24bit' ? 'hires' : 'lossless') : (band === '128k' ? 'standard' : 'high'),
+        bitRate: lossless ? (band === 'flac24bit' ? 9216000 : 1411200) : (band === '128k' ? 128000 : 320000),
+      };
+    };
+
+    if (provider === 'qishui') {
+      // 汽水 ID 落雪里走 qs 平台（用户导入的星海/HYW 都支持）。
+      // 先用官方 ID 直连；不行再按歌名+歌手搜其他平台。
+      // 注意汽水 detail.duration 是毫秒，而 findId 比的是秒，必须换算。
+      const title = detail.name || detail.title || '';
+      const artist = Array.isArray(detail.artists)
+        ? detail.artists.map((a) => (a && a.name) || a).filter(Boolean).join(' / ')
+        : (detail.artist || '');
+      const musicInfo = {
+        name: title, singer: artist, title, artist,
+        interval: detail.duration, duration: detail.duration,
+        songmid: id, id, musicId: id, rid: id, hash: id, FileHash: id,
+        HQFileHash: '', SQFileHash: '', source: 'qs',
+      };
+      const hit = await luoxue.resolveUrlWithId({ musicInfo, source: 'qs', quality: band }).catch(() => null)
+        || await luoxue.resolveUrl({
+          title, artist,
+          duration: Math.round((detail.duration || detail.durationMs || 0) / 1000),
+          quality: band,
+        }).catch(() => null);
+      return hit ? wrap(hit, title) : null;
+    }
+
     // 洛雪音源的平台代号：网易云 wy / QQ tx / 酷我 kw / 酷狗 kg
     const code = { netease: 'wy', qq: 'tx' }[provider];
     if (!code) return null;
@@ -466,27 +508,8 @@ export async function stream({ id: value, quality = 'high' }) {
       HQFileHash: '', SQFileHash: '',
       source: code,
     };
-    // 回落也要跟随设置：洛雪按 128k / 320k / flac / flac24bit 分档，
-    // 以前写死 320k，等于把用户选的 Hi-Res 悄悄降级。
-    const band = {
-      standard: '128k',
-      high: '320k',
-      lossless: 'flac',
-      hires: 'flac24bit',
-    }[readQuality(provider, quality)] || '320k';
     const hit = await luoxue.resolveUrlWithId({ musicInfo, source: code, quality: band });
-    if (!hit) return null;
-    console.warn('[fallback] ' + detail.title + ' 用官方 ID 从「' + hit.from + '」取到地址（' + band + '）');
-    // 按实际拿到的地址回报：脚本给 flac 时不能再写 mp3/320k，否则界面显示的是假的
-    const ext = (String(hit.url).split('?')[0].match(/\.(flac|mp3|m4a|ogg|aac)$/i) || [])[1] || '';
-    const type = ext ? ext.toLowerCase() : 'mp3';
-    const lossless = type === 'flac';
-    return {
-      url: hit.url,
-      type,
-      quality: lossless ? (band === 'flac24bit' ? 'hires' : 'lossless') : (band === '128k' ? 'standard' : 'high'),
-      bitRate: lossless ? (band === 'flac24bit' ? 9216000 : 1411200) : (band === '128k' ? 128000 : 320000),
-    };
+    return hit ? wrap(hit, detail.title) : null;
   }
 }
 

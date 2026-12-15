@@ -629,7 +629,7 @@ const server = http.createServer(async (req, res) => {
 
     if (url.pathname === '/api/activeProvider' && req.method === 'POST') {
       const { provider: name } = await readBody(req);
-      if (!['netease', 'qq'].includes(name)) return json(res, 400, { error: '未知音源' });
+      if (!['netease', 'qq', 'qishui'].includes(name)) return json(res, 400, { error: '未知音源' });
       writeSettings({ ...readSettings(), activeProvider: name });
       log('当前音源切换为: ' + name);
       return json(res, 200, { ok: true, provider: name });
@@ -744,6 +744,20 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/qishui/account') {
       return json(res, 200, { account: qishui.currentAccount() });
     }
+    if (url.pathname === '/api/qishui/playlists') {
+      return json(res, 200, { playlists: await qishui.playlists() });
+    }
+    if (url.pathname === '/api/qishui/liked') {
+      return json(res, 200, await qishui.liked({ offset: Number(url.searchParams.get('offset') || 0) }));
+    }
+    if (url.pathname === '/api/qishui/playlist') {
+      return json(res, 200, await qishui.playlistTracks({
+        id: url.searchParams.get('id') || '',
+        cursor: url.searchParams.get('cursor') || '',
+        count: Number(url.searchParams.get('count') || 20),
+        playlistType: Number(url.searchParams.get('type') || 0),
+      }));
+    }
     if (url.pathname === '/api/qishui/qr' && req.method === 'POST') {
       return json(res, 200, await qishui.qrStart());
     }
@@ -757,7 +771,10 @@ const server = http.createServer(async (req, res) => {
     }
     if (url.pathname === '/api/qishui/loginCookie' && req.method === 'POST') {
       const body = await readBody(req);
-      return json(res, 200, { account: await qishui.loginWithCookie(body.cookie) });
+      const account = await qishui.loginWithCookie(body.cookie);
+      // 登录汽水后自动切过去，否则音乐库/歌单仍读旧平台
+      writeSettings({ ...readSettings(), activeProvider: 'qishui' });
+      return json(res, 200, { account });
     }
     if (url.pathname === '/api/qishui/logout' && req.method === 'POST') {
       qishui.clearSession();

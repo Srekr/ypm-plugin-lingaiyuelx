@@ -538,6 +538,91 @@ export async function detail(value) {
   return song || null;
 }
 
+// ---------------- 账号歌单 / 收藏 ----------------
+// 接口（对照 guowenye/qishui-api e409c10，已实测带登录 cookie + 签名可用）：
+//   歌单列表 GET  /luna/pc/me/playlist        → playlists[] + total_num
+//   歌单详情 POST /luna/playlist/detail        → media_resources[].entity.track_wrapper.track + next_cursor
+// 「我喜欢的音乐」就是列表里 title 为「我喜欢的音乐」的那个歌单，没有单独端点。
+// 分页游标是不透明串，原样回传，不能当行号。
+
+function mapPlaylist(p) {
+  if (!obj(p)) return null;
+  const id = str(p.id);
+  if (!id) return null;
+  const count = num(pick(p.count_tracks, p.track_count, p.song_count));
+  const out = {
+    id,
+    name: str(pick(p.title, p.name)) || '未命名歌单',
+    count: count > 0 ? count : 0,
+    coverUrl: coverURL(pick(p.url_cover, p.cover_url, p.cover)),
+    description: str(pick(p.description, p.intro)),
+    type: num(pick(p.type, p.playlist_type)),
+  };
+  return out;
+}
+
+/** 当前账号的歌单列表（含「我喜欢的音乐」） */
+export async function playlists() {
+  if (!loggedIn()) fail('signIn', '请先登录汽水音乐');
+  const body = await signed('/luna/pc/me/playlist', { aid: '386088' }, null);
+  const raw = list(pick(body.playlists, body.data && body.data.playlists));
+  const out = raw.map(mapPlaylist).filter(Boolean);
+  if (!out.length && raw.length) fail('failed', '汽水音乐歌单返回异常');
+  return out;
+}
+
+/** 定位「我喜欢的音乐」歌单 id；找不到就退回列表第一个 */
+export async function likedPlaylistId() {
+  const list = await playlists();
+  const fav = list.find((p) => /我喜欢的音乐|我喜欢|favorite/i.test(p.name));
+  return fav ? fav.id : (list[0] && list[0].id) || '';
+}
+
+/**
+ * 歌单曲目。cursor 为空取第一页；返回 { tracks, more, cursor, playlist }。
+ * 用传入的 playlistType（列表 mapPlaylist 里的 type），缺省 0。
+ */
+export async function playlistTracks({ id, cursor = '', count = 20, playlistType = 0 } = {}) {
+  const pid = str(id).replace(/^qishui:/, '');
+  if (!pid) fail('unavailable', '无效的汽水歌单编号');
+  if (!loggedIn()) fail('signIn', '请先登录汽水音乐');
+  const payload = { playlist_id: pid, playlist_type: num(playlistType) || 0, count: num(count) || 20, cursor: str(cursor) };
+  const body = await signed('/luna/playlist/detail', { aid: '386088' }, payload);
+  const media = list(pick(body.media_resources, body.data && body.data.media_resources));
+  const tracks = [];
+  for (const r of media) {
+    const song = trackEntity(r && r.entity ? r.entity : r);
+    const mapped = mapSong(song);
+    if (mapped) tracks.push(mapped);
+  }
+  const next = str(body.next_cursor);
+  return { tracks, more: Boolean(next) && next !== cursor && tracks.length > 0, cursor: next, playlist: mapPlaylist(body.playlist) || null };
+}
+
+/** 我喜欢的音乐（宿主音乐库 liked 走这里） */
+export async function liked({ offset = 0 } = {}) {
+  const start = Math.max(0, num(offset));
+  const pid = await likedPlaylistId();
+  if (!pid) return { tracks: [], more: false };
+  // 游标分页：offset 当作要跳过的条数，按页累计（每页 20）
+  let cursor = '';
+  let skipped = 0;
+  const acc = [];
+  for (let guard = 0; guard < 20; guard++) {
+    const page = await playlistTracks({ id: pid, cursor, count: 20 });
+    const batch = page.tracks || [];
+    if (skipped + batch.length <= start) {
+      skipped += batch.length;
+    } else {
+      acc.push(...batch.slice(Math.max(0, start - skipped)));
+    }
+    if (acc.length >= 20) return { tracks: acc.slice(0, 20), more: true };
+    if (!page.more) break;
+    cursor = page.cursor;
+  }
+  return { tracks: acc.slice(0, 20), more: false };
+}
+
 // ---------------- 二维码登录 ----------------
 // 关键流程（对照 guowenye/qishui-api 与 libresoda 实测）：
 //  1) get_qrcode 响应里的 Set-Cookie（passport_csrf_token 等）必须在后续 check 轮询时带上，

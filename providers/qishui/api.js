@@ -76,6 +76,9 @@ export async function signIn() {
             text: t(verifying === 1 ? '已扫码，请在手机抖音 App 里完成安全验证（可能需要输入验证码）' : '等待手机端完成安全验证…'),
           });
         } else if (r.status === 'confirmed') {
+          // 登录成功就切到汽水：否则 activeAccountProvider 仍指向网易云，
+          // 音乐库/歌单读的是旧平台，用户会以为「登录了却看不到收藏」。
+          call('/api/activeProvider', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ provider: 'qishui' }) }).catch(() => {});
           host.signInPrompt({ text: t('登录成功') });
           return r.account;
         } else if (r.status === 'expired') {
@@ -144,9 +147,45 @@ function unsupported(what) {
 }
 export async function home() { unsupported('首页推荐'); }
 export async function browse() { unsupported('发现页'); }
-export async function playlists() { return []; }
-export async function playlist({ id: value }) { return { id: value, title: '', tracks: [] }; }
-export async function liked({ offset = 0 } = {}) { return { tracks: [], more: false }; }
+
+// 已登录账号的歌单 / 收藏：走 47800 控制台签名桥（见 console/qishui.mjs）。
+// 歌单 id 保持汽水原始 id，index.js 会统一加 qishui: 命名空间。
+export async function playlists() {
+  try {
+    const r = await call('/api/qishui/playlists', { timeout: 15000 });
+    return (r.playlists || []).map((p) => ({
+      id: p.id,
+      name: p.name,
+      title: p.name,
+      coverUrl: p.coverUrl || '',
+      count: p.count || 0,
+      type: p.type || 0,
+    }));
+  } catch { return []; }
+}
+
+export async function playlist({ id: value, cursor = '', type = 0 } = {}) {
+  const pid = String(value || '').replace(/^qishui:/, '');
+  if (!pid) fail('unavailable', '无效的汽水歌单编号');
+  const r = await call('/api/qishui/playlist' + q({ id: pid, cursor, type }), { timeout: 15000 });
+  return {
+    id: pid,
+    name: r.playlist?.name || '',
+    title: r.playlist?.name || '',
+    coverUrl: r.playlist?.coverUrl || '',
+    tracks: r.tracks || [],
+    more: Boolean(r.more),
+    cursor: r.cursor || '',
+  };
+}
+
+export async function liked({ offset = 0 } = {}) {
+  try {
+    const r = await call('/api/qishui/liked' + q({ offset }), { timeout: 15000 });
+    return { tracks: r.tracks || [], more: Boolean(r.more) };
+  } catch { return { tracks: [], more: false }; }
+}
+
 export async function savedAlbums({ offset = 0 } = {}) { return { albums: [], more: false }; }
 export async function isLiked({ ids = [] } = {}) { return Object.fromEntries(ids.map((id) => [id, false])); }
 export async function like({ id: value, on }) { return { ok: false }; }
