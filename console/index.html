@@ -120,6 +120,17 @@
 
   <div id="luoxue"></div>
 
+  <div class="card" id="qishui-card">
+    <div class="row" style="margin-bottom:6px"><strong>汽水音乐</strong></div>
+    <p class="hint">汽水的搜索与播放无需登录即可使用（VIP 歌曲可能只有试听）。要同步账号歌单，请先在应用的插件设置里把「登录哪个平台」选成「汽水音乐」，再点应用的登录按钮，用抖音 App 扫码。若扫码失败，可在下方手动粘贴 Cookie 登录。</p>
+    <div id="qishui-status" class="hint" style="margin:6px 0">登录状态读取中…</div>
+    <div class="cf-row" style="margin-bottom:8px">
+      <input type="text" id="qishui-cookie" placeholder="手动登录：粘贴汽水 Cookie（含 sessionid）" autocomplete="off" style="flex:1">
+      <button id="btn-qishui-login">Cookie 登录</button>
+      <button id="btn-qishui-logout">登出</button>
+    </div>
+  </div>
+
   <div class="card">
     <div class="row" style="margin-bottom:6px"><strong>音乐下载</strong></div>
     <p class="hint">在播放器里右键歌曲 →「下载歌曲」即可加入队列。下载固定使用最高音质。进度每 2 秒自动刷新。</p>
@@ -710,6 +721,40 @@ document.getElementById('btn-clear-downloads')?.addEventListener('click', async 
     renderDownloads({ items: [] });
     toast('下载记录已清空');
   } catch (err) { toast('清空失败：' + err.message); }
+});
+
+/* 汽水音乐管理 */
+async function refreshQishui() {
+  try {
+    const r = await api('/api/qishui/status');
+    const el = document.getElementById('qishui-status');
+    if (!el) return;
+    el.textContent = r.loggedIn && r.account
+      ? '已登录：' + (r.account.nickname || r.account.id)
+      : '未登录（搜索/播放仍可用；登录后可同步账号歌单）';
+  } catch { /* 服务未就绪 */ }
+}
+refreshQishui();
+setInterval(refreshQishui, 10000);
+
+document.getElementById('btn-qishui-login')?.addEventListener('click', async () => {
+  const input = document.getElementById('qishui-cookie');
+  const cookie = (input?.value || '').trim();
+  if (!cookie) { toast('请先粘贴汽水 Cookie'); return; }
+  try {
+    await api('/api/qishui/loginCookie', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cookie }) });
+    if (input) input.value = '';
+    toast('汽水登录成功');
+    refreshQishui();
+  } catch (err) { toast('登录失败：' + err.message); }
+});
+
+document.getElementById('btn-qishui-logout')?.addEventListener('click', async () => {
+  try {
+    await api('/api/qishui/logout', { method: 'POST' });
+    toast('已登出汽水音乐');
+    refreshQishui();
+  } catch (err) { toast('登出失败：' + err.message); }
 });
 
 refresh().catch((err) => {

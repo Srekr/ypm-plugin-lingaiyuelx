@@ -2,6 +2,7 @@
 // 宿主只把 id 原样回传，所以命名空间是唯一能区分来源的办法。
 import * as netease from './providers/netease/api.js';
 import * as qq from './providers/qq/api.js';
+import * as qishui from './providers/qishui/api.js';
 import { encode, decode, PROVIDERS } from './shared/ids.js';
 import { scoped } from './shared/storage.js';
 import { t } from './shared/i18n.js';
@@ -9,8 +10,8 @@ import * as luoxue from './shared/luoxue.js';
 // 副作用导入：模块加载时把 Web 控制台拉起来，宿主关插件它就跟着结束
 import './shared/console-launcher.js';
 
-const registry = { netease, qq };
-const LABEL = { netease: '网易云音乐', qq: 'QQ 音乐' };
+const registry = { netease, qq, qishui };
+const LABEL = { netease: '网易云音乐', qq: 'QQ 音乐', qishui: '汽水音乐' };
 /** 搜索默认查哪些音源；网易云作为主音源，官方优先 */
 const PRIMARY = 'netease';
 /** 搜索结果总量上限：超过就不再返回 more，避免宿主无限加载把内存撑爆 */

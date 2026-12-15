@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { installHost } from './host-shim.mjs';
 import { manualCommand, planLogWindow } from './logcmd.mjs';
 import { withRemoved } from '../shared/accounts.js';
+import * as qishui from './qishui.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -116,6 +117,9 @@ const loginState = {
   netease: { status: 'idle', message: '' },
   qq: { status: 'idle', message: '' },
 };
+
+// 汽水音乐协议桥：会话持久化到同一数据目录
+qishui.init(DATA_DIR);
 
 installHost({
   dataDir: DATA_DIR,
@@ -705,6 +709,58 @@ const server = http.createServer(async (req, res) => {
 
     if (url.pathname === '/api/download/clear' && req.method === 'POST') {
       downloads.length = 0;
+      return json(res, 200, { ok: true });
+    }
+
+    /* ---------------- 汽水音乐协议桥 ---------------- */
+    // 沙箱插件通过这些接口间接访问需要签名的汽水接口。
+    if (url.pathname === '/api/qishui/status') {
+      return json(res, 200, { available: true, loggedIn: Boolean(qishui.currentAccount()), account: qishui.currentAccount() });
+    }
+    if (url.pathname === '/api/qishui/search') {
+      const r = await qishui.search({
+        query: url.searchParams.get('q') || '',
+        kind: url.searchParams.get('kind') || 'tracks',
+        offset: Number(url.searchParams.get('offset') || 0),
+      });
+      return json(res, 200, r);
+    }
+    if (url.pathname === '/api/qishui/suggest') {
+      return json(res, 200, { items: await qishui.suggest({ query: url.searchParams.get('q') || '' }) });
+    }
+    if (url.pathname === '/api/qishui/stream') {
+      const r = await qishui.stream({
+        id: url.searchParams.get('id') || '',
+        quality: url.searchParams.get('quality') || 'high',
+      });
+      return json(res, 200, r);
+    }
+    if (url.pathname === '/api/qishui/lyrics') {
+      return json(res, 200, await qishui.lyrics({ id: url.searchParams.get('id') || '' }));
+    }
+    if (url.pathname === '/api/qishui/detail') {
+      return json(res, 200, { track: await qishui.detail(url.searchParams.get('id') || '') });
+    }
+    if (url.pathname === '/api/qishui/account') {
+      return json(res, 200, { account: qishui.currentAccount() });
+    }
+    if (url.pathname === '/api/qishui/qr' && req.method === 'POST') {
+      return json(res, 200, await qishui.qrStart());
+    }
+    if (url.pathname === '/api/qishui/check') {
+      const r = await qishui.qrCheck(url.searchParams.get('token') || '');
+      return json(res, 200, r);
+    }
+    if (url.pathname === '/api/qishui/cancel' && req.method === 'POST') {
+      qishui.qrCancel();
+      return json(res, 200, { ok: true });
+    }
+    if (url.pathname === '/api/qishui/loginCookie' && req.method === 'POST') {
+      const body = await readBody(req);
+      return json(res, 200, { account: await qishui.loginWithCookie(body.cookie) });
+    }
+    if (url.pathname === '/api/qishui/logout' && req.method === 'POST') {
+      qishui.clearSession();
       return json(res, 200, { ok: true });
     }
 

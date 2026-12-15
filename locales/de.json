@@ -123,5 +123,9 @@
   "已开始下载：": "Download gestartet: ",
   "已加入下载队列，可在控制台查看进度": "Zur Download-Warteschlange hinzugefügt; Fortschritt in der Konsole",
   "下载失败": "Download fehlgeschlagen",
-  "无法连接本地控制台": "Lokale Konsole nicht erreichbar"
+  "无法连接本地控制台": "Lokale Konsole nicht erreichbar",
+  "正在获取汽水音乐登录二维码…": "QR-Code für Qishui-Anmeldung wird abgerufen…",
+  "请用「抖音 App」扫码，并在手机上确认登录": "Mit der Douyin-App scannen und auf dem Handy bestätigen",
+  "等待扫码：请用抖音 App 扫码": "Warten auf Scan: mit Douyin-App scannen",
+  "登录成功": "Angemeldet"
 }

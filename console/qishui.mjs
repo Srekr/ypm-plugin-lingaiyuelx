@@ -1,0 +1,550 @@
+// 汽水音乐协议桥（运行在 47800 控制台的 Node 进程里）
+//
+// 为什么放在控制台而不是插件沙箱：
+//   汽水接口必须带 x-helios / x-medusa 签名，签名由第三方服务生成，
+//   那是裸 IP + 非标端口，沙箱 fetch 走系统代理很可能被拦；Node 侧直连已验证可用。
+//   插件沙箱通过 127.0.0.1:47800/api/qishui/* 调用这里，再由这里签名并请求汽水。
+//
+// 协议参考 GJY1026/coda-plugins 的汽水插件（源自 SodaM / guowenye/qishui-api）。
+// 仅用于个人已登录账号的合法离线收听，请勿用于分发。
+
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { createHash, randomBytes } from 'node:crypto';
+
+const PC = 'https://api.qishui.com';
+const APP = 'https://beta-luna.douyin.com';
+const SIGNER = 'http://103.236.75.83:8899/sign';
+const SIGNER_TOKEN = 'b356ad402bc31ee9e5a99cfdbf41eaa39961a562251c3359';
+const PC_AGENT = 'LunaPC/3.0.0(290101097)';
+const PC33_AGENT = 'LunaPC/3.3.0(359450208)';
+const BROWSER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36';
+
+// 音质档位（低到高），与 YPM 宿主档位一致
+const TIERS = ['standard', 'high', 'exhigh', 'lossless', 'hires'];
+const TIER_RANK = Object.fromEntries(TIERS.map((t, i) => [t, i]));
+const LOSSLESS = ['flac', 'alac', 'wav', 'wave', 'pcm', 'lpcm', 'ape'];
+
+function fail(code, message) {
+  throw Object.assign(new Error(message), { code });
+}
+const obj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const list = (v) => (Array.isArray(v) ? v : []);
+const str = (v) => (v == null ? '' : String(v));
+const num = (v) => {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+};
+const pick = (...xs) => xs.find((x) => x !== undefined && x !== null);
+const encode = (v) => encodeURIComponent(String(v));
+
+function queryString(query) {
+  return Object.keys(query || {})
+    .filter((k) => query[k] !== undefined && query[k] !== null && query[k] !== '')
+    .map((k) => encode(k) + '=' + encode(query[k]))
+    .join('&');
+}
+
+// md5 签名体（X-SS-STUB 用）
+function md5(text) {
+  return createHash('md5').update(String(text)).digest('hex');
+}
+
+// 稳定的 JSON 序列化（键排序），签名要求与 body 完全一致
+function sortedJSON(value) {
+  if (Array.isArray(value)) return '[' + value.map(sortedJSON).join(',') + ']';
+  if (obj(value)) {
+    return '{' + Object.keys(value).sort().map((k) => JSON.stringify(k) + ':' + sortedJSON(value[k])).join(',') + '}';
+  }
+  return JSON.stringify(value);
+}
+
+// ---------------- 会话持久化 ----------------
+let SESSION_FILE = '';
+let session = null; // { sessionId, cookie, nickname, avatar, updatedAt }
+
+export function init(dataDir) {
+  SESSION_FILE = path.join(dataDir, 'qishui-session.json');
+  if (existsSync(SESSION_FILE)) {
+    try { session = JSON.parse(readFileSync(SESSION_FILE, 'utf8')); } catch { session = null; }
+  }
+}
+
+function saveSession() {
+  if (!SESSION_FILE) return;
+  try {
+    if (session) writeFileSync(SESSION_FILE, JSON.stringify(session), 'utf8');
+    else writeFileSync(SESSION_FILE, 'null', 'utf8');
+  } catch { /* 写失败不影响本次请求 */ }
+}
+
+export function currentAccount() {
+  if (!session || !session.sessionId) return null;
+  return {
+    id: session.sessionId,
+    nickname: session.nickname || '汽水音乐用户',
+    avatar: session.avatar || '',
+    provider: 'qishui',
+  };
+}
+
+export function clearSession() {
+  session = null;
+  saveSession();
+}
+
+function accountCookie() {
+  return session && session.cookie ? session.cookie : '';
+}
+function loggedIn() {
+  return Boolean(session && session.sessionId && session.cookie);
+}
+
+// ---------------- 签名请求 ----------------
+// 构造 PC 端公共查询参数；设备指纹每次请求用时间戳生成（与 SodaM 一致）
+function deviceQuery(extra) {
+  const ts = Date.now();
+  const device = String(ts);
+  return Object.assign({
+    aid: '386088', app_name: 'luna_pc', region: 'cn', geo_region: 'cn', os_region: 'cn',
+    sim_region: '', device_id: device, cdid: '', iid: String(ts + 1),
+    version_name: '3.3.0', version_code: '30030000', channel: 'official', build_mode: 'master',
+    network_carrier: '', ac: 'wifi', tz_name: 'Asia/Shanghai', resolution: '',
+    device_platform: 'windows', device_type: 'Windows', os_version: 'Windows 11', fp: device,
+  }, extra || {});
+}
+
+async function signed(pathname, parameters, payload) {
+  const query = deviceQuery(parameters);
+  let url = PC + pathname + '?' + queryString(query);
+  const body = payload != null ? sortedJSON(payload) : null;
+  const method = body == null ? 'GET' : 'POST';
+  const headers = {
+    'User-Agent': PC33_AGENT,
+    'x-luna-background-type': 'foreground',
+    'x-luna-is-background-req': '0',
+    'x-luna-is-local-user': '1',
+  };
+  const cookie = accountCookie();
+  if (cookie) headers.Cookie = cookie;
+  if (body != null) {
+    headers['Content-Type'] = 'application/json; charset=utf-8';
+    headers['X-SS-STUB'] = md5(body);
+  }
+  const ts = Date.now();
+  let signature;
+  try {
+    const sr = await fetch(SIGNER, {
+      method: 'POST',
+      signal: AbortSignal.timeout(12000),
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + SIGNER_TOKEN },
+      body: JSON.stringify({ url, method, body: body || '', headers, ts_ms: ts }),
+    });
+    if (!sr.ok) throw new Error('status ' + sr.status);
+    signature = await sr.json();
+  } catch (e) {
+    fail('signer', '汽水音乐请求签名失败，请稍后重试（' + (e && e.message || '网络错误') + '）');
+  }
+  if (!obj(signature) || signature.ok === false) fail('signer', '汽水音乐请求签名失败，请稍后重试');
+  const returned = Object.assign({}, signature, obj(signature.headers) ? signature.headers : {});
+  for (const key of ['x-helios', 'x-medusa']) {
+    const name = Object.keys(returned).find((k) => k.toLowerCase() === key);
+    const value = name ? returned[name] : null;
+    if (typeof value !== 'string' || !value || /[\r\n]/.test(value)) fail('signer', '汽水音乐请求签名无效');
+    headers[key] = value;
+  }
+  for (const pair of [['ms_token', 'msToken'], ['a_bogus', 'a_bogus']]) {
+    const value = signature[pair[0]];
+    if (typeof value === 'string' && value) url += '&' + encode(pair[1]) + '=' + encode(value);
+  }
+  const init = { method, headers, signal: AbortSignal.timeout(20000), redirect: 'manual' };
+  if (body != null) init.body = body;
+  let response;
+  try { response = await fetch(url, init); }
+  catch (e) { fail('failed', '汽水音乐网络请求失败，请检查网络（' + (e && e.message || '') + '）'); }
+  if (response.status === 401 || response.status === 403) fail('signIn', '汽水音乐登录已失效，请重新扫码登录');
+  if (response.status < 200 || response.status >= 300) fail('failed', '汽水音乐服务暂时不可用（HTTP ' + response.status + '）');
+  const text = await response.text();
+  let json;
+  try { json = JSON.parse(text); } catch { fail('failed', '汽水音乐返回了无法识别的数据'); }
+  return json;
+}
+
+// ---------------- 免签名请求（web / seo）----------------
+
+async function getJSON(url, agent) {
+  const response = await fetch(url, {
+    headers: { 'User-Agent': agent || BROWSER_AGENT, Accept: 'application/json' },
+    signal: AbortSignal.timeout(20000),
+  });
+  if (!response.ok) fail('failed', '汽水音乐服务暂时不可用（HTTP ' + response.status + '）');
+  const text = await response.text();
+  if (!text) fail('failed', '汽水音乐返回空数据');
+  try { return JSON.parse(text); } catch { fail('failed', '汽水音乐返回了无法识别的数据'); }
+}
+
+// ---------------- 数据映射 ----------------
+function imageURL(v) {
+  if (typeof v !== 'string' || !v) return '';
+  if (/^https?:\/\//i.test(v)) return v;
+  const u = obj(v) ? pick(v.uri, v.url) : v;
+  return typeof u === 'string' ? u : '';
+}
+
+function coverURL(cover) {
+  if (typeof cover === 'string') return /^https?:\/\//i.test(cover) ? cover : '';
+  const c = obj(cover) ? cover : {};
+  const uri = str(pick(c.uri, c.url));
+  if (!uri) return '';
+  if (/^https?:\/\//i.test(uri)) return uri;
+  const urls = list(pick(c.urls, c.url_list));
+  const base = str(urls[0]) || 'https://p3-luna.douyinpic.com/img/';
+  const tpl = str(c.template_prefix) || 'tplv-b829550vbb-resize:960:960';
+  return base + uri + '~' + tpl + '.png';
+}
+
+function artistName(a) {
+  return str(pick(a && a.name, a && a.nickname, a && a.user_name));
+}
+
+function albumInfo(a) {
+  if (!obj(a)) return null;
+  const id = str(a.id);
+  const name = str(pick(a.name, a.title));
+  return { id, name, cover: pick(a.url_cover, a.cover_url, a.cover) };
+}
+
+function mapSong(object) {
+  if (!obj(object)) return null;
+  const id = str(object.id);
+  if (!id) return null;
+  const info = albumInfo(object.album);
+  const artists = list(object.artists).map((a) => {
+    const name = artistName(a);
+    if (!name) return null;
+    const aid = str(a && a.id);
+    return aid ? { id: aid, name } : { name };
+  }).filter(Boolean);
+  const out = {
+    id,
+    name: str(pick(object.name, object.title)) || '未知歌曲',
+    artists,
+    album: info && info.name ? info.name : '',
+    duration: num(pick(object.duration, object.duration_ms)),
+    coverUrl: '',
+  };
+  const img = (info && coverURL(info.cover)) || coverURL(pick(object.url_cover, object.cover_url, object.cover));
+  if (img) out.coverUrl = img;
+  return out;
+}
+
+function trackEntity(resource) {
+  const entity = obj(resource && resource.entity) ? resource.entity : resource;
+  const wrapped = obj(entity && entity.track_wrapper) && obj(entity.track_wrapper.track) ? entity.track_wrapper.track : null;
+  const direct = obj(entity && entity.track) ? entity.track : null;
+  return wrapped || direct || null;
+}
+
+function trackOf(body) {
+  if (!obj(body)) return {};
+  const seo = obj(body.seo_track) ? body.seo_track : {};
+  return obj(body.track) ? body.track
+    : obj(seo.track) ? seo.track
+    : {};
+}
+
+// ---------------- 搜索 ----------------
+const SEARCH_TYPES = { tracks: 'track', albums: 'album', artists: 'artist', playlists: 'playlist' };
+const pages = new Map();
+
+export async function search({ query = '', kind = 'tracks', offset = 0 }) {
+  const text = String(query || '').trim();
+  if (!text) return { [kind]: [], more: false };
+  const type = SEARCH_TYPES[kind] || 'track';
+  const limit = 20;
+  const start = Math.max(0, Number(offset) || 0);
+  const key = 'search:' + type + ':' + text;
+  let page = (start === 0 || !pages.has(key))
+    ? { resources: [], cursor: '0', more: true, seen: new Set(), cursors: new Set() }
+    : pages.get(key);
+
+  let guard = 0;
+  while (page.resources.length < start + limit && page.more && guard++ < 12) {
+    if (page.cursors.size >= 200 || page.cursors.has(page.cursor)) break;
+    page.cursors.add(page.cursor);
+    const body = await signed('/luna/pc/search/' + type, { q: text, cursor: page.cursor, count: '20' }, null);
+    if (!Array.isArray(body.result_groups)) fail('failed', '汽水音乐搜索返回异常');
+    const groups = list(body.result_groups);
+    for (const resource of groups.reduce((all, g) => all.concat(list(g && g.data)), [])) {
+      const object = type === 'track' ? trackEntity(resource) : (obj(resource && resource.entity) && obj(resource.entity[type]) ? resource.entity[type] : null);
+      const id = object ? str(object.id) : '';
+      if (id && !page.seen.has(id)) { page.seen.add(id); page.resources.push(object); }
+    }
+    const pagination = groups.find((g) => g && g.has_more) || groups[0];
+    const next = str(pick(pagination && pagination.next_cursor, body.next_cursor, body.cursor));
+    page.more = Boolean(pick(pagination && pagination.has_more, body.has_more)) && Boolean(next) && next !== page.cursor;
+    page.cursor = next;
+  }
+  pages.set(key, page);
+  const objects = page.resources.slice(start, start + limit);
+  const mapped = type === 'track'
+    ? objects.map(mapSong).filter(Boolean)
+    : objects.map((o) => mapSimple(type, o)).filter(Boolean);
+  return { [kind]: mapped, more: page.more && objects.length > 0, total: page.resources.length };
+}
+
+function mapSimple(type, o) {
+  const id = str(o && o.id);
+  if (!id) return null;
+  const name = str(pick(o && o.name, o && o.title)) || '未命名';
+  const out = { id, name };
+  const img = coverURL(pick(o && o.url_cover, o && o.cover_url, o && o.cover));
+  if (img) out.coverUrl = img;
+  return out;
+}
+
+export async function suggest({ query = '' }) {
+  const text = String(query || '').trim();
+  if (!text) return [];
+  try {
+    const body = await getJSON(PC + '/luna/pc/sug?' + queryString({ aid: '386088', app_name: 'luna_pc', device_platform: 'windows', version_code: '30030000', q: text, sug_scene: 'main', sug_search_id: String(Date.now()) }), PC33_AGENT);
+    const raw = pick(body.sugs, body.data) || body;
+    const out = [];
+    const walk = (node, d) => {
+      if (d > 5 || out.length >= 10 || node == null) return;
+      if (typeof node === 'string') { if (node.trim() && !out.includes(node.trim())) out.push(node.trim()); return; }
+      if (Array.isArray(node)) { node.forEach((n) => walk(n, d + 1)); return; }
+      if (!obj(node)) return;
+      for (const k of ['suggestion', 'word', 'query', 'sug', 'text', 'keyword', 'title']) {
+        if (typeof node[k] === 'string') { walk(node[k], d + 1); return; }
+      }
+    };
+    walk(raw, 0);
+    return out.slice(0, 10);
+  } catch { return []; }
+}
+
+// ---------------- 取流 ----------------
+async function webTrack(id) {
+  try {
+    return await getJSON(PC + '/luna/pc/track_v2?' + queryString({ track_id: id, media_type: 'track', aid: '386088', device_platform: 'web', channel: 'pc_web' }));
+  } catch {
+    return await getJSON(APP + '/luna/h5/seo_track?' + queryString({ track_id: id, device_platform: 'web' }));
+  }
+}
+
+const QUALITY_MAP = { medium: 'standard', higher: 'high', highest: 'exhigh', standard: 'standard', high: 'high', exhigh: 'exhigh', lossless: 'lossless', hires: 'hires' };
+function collectStreams(track, player, fullMS) {
+  const candidates = [];
+  const model = player && player.video_model != null ? player.video_model : player;
+  let parsed = model;
+  if (typeof model === 'string') { try { parsed = JSON.parse(model); } catch { parsed = null; } }
+  if (!obj(parsed)) return candidates;
+  const videos = list(pick(parsed.video_list, parsed.PlayInfoList, parsed.play_info_list));
+  for (const v of videos) {
+    const url = str(pick(v.main_url, v.MainPlayUrl && v.MainPlayUrl.url, v.url, v.play_url));
+    if (!/^https?:\/\//i.test(url)) continue;
+    const meta = obj(v.video_meta) ? v.video_meta : v;
+    const rate = num(pick(meta.real_bitrate, meta.bitrate, v.bit_rate, v.Bitrate));
+    const size = num(pick(meta.size, v.size, v.Size));
+    const durationMs = num(pick(meta.duration, v.duration, v.duration_ms, v.Duration)) || fullMS;
+    const format = str(pick(meta.vtype, v.format, v.Format, meta.codec_type)) || 'm4a';
+    const gearQuality = String(v.gear_des_key || '').match(/5:([^|]+)/);
+    const rawQuality = str(pick(meta.quality, v.quality, v.Quality, v.definition, gearQuality && gearQuality[1])).toLowerCase();
+    let level = QUALITY_MAP[rawQuality] || '';
+    if (!level) level = rate <= 128000 ? 'standard' : rate <= 192000 ? 'high' : rate <= 320000 ? 'exhigh' : 'lossless';
+    candidates.push({ url, level, format: /m4a|mp4a|aac/i.test(format) ? 'm4a' : format, size, durationMs, bitRate: rate, encrypted: false });
+  }
+  return candidates;
+}
+
+async function streams(id) {
+  const body = await webTrack(id);
+  const track = trackOf(body);
+  const fullMS = num(track.duration) || 0;
+  const player = obj(body.track_player) ? body.track_player
+    : obj(body.seo_track && body.seo_track.track_player) ? body.seo_track.track_player : {};
+  let list = collectStreams(track, player, fullMS);
+  // 兜底：video_model 里的 url_player_info 再取一次
+  if (!list.length) {
+    const address = str(player.url_player_info);
+    if (address) {
+      try {
+        const r = await getJSON(address, BROWSER_AGENT);
+        const data = obj(r.Result) || obj(r.result) || {};
+        const info = obj(data.Data) || obj(data.data) || {};
+        list = collectStreams(track, { video_model: pick(info.PlayInfoList, info.play_info_list) }, fullMS);
+      } catch { /* 兜底失败就交给下面报错 */ }
+    }
+  }
+  // 试听片段过滤：durationMs 明显小于完整时长且小于 ~60s 的跳过
+  const usable = list.filter((s) => !(fullMS > 60000 && s.durationMs > 0 && s.durationMs < 60000));
+  const pool = usable.length ? usable : list;
+  if (!pool.length) fail('unavailable', '汽水音乐当前未提供可用的音频地址');
+  return pool;
+}
+
+export async function stream({ id: value, quality = 'high' }) {
+  const id = str(value).replace(/^qishui:/, '');
+  if (!/^\d+$/.test(id)) fail('unavailable', '无效的汽水歌曲编号');
+  const pool = await streams(id);
+  const want = { hires: 'hires', lossless: 'lossless', high: 'high', standard: 'standard' }[quality] || quality;
+  const best = pool.slice().sort((a, b) => (TIER_RANK[b.level] ?? -1) - (TIER_RANK[a.level] ?? -1) || b.bitRate - a.bitRate || b.size - a.size);
+  // 在不超过目标档位的前提下取最好的；目标档位不存在时退到最接近的
+  const limit = TIER_RANK[want];
+  const matching = typeof limit === 'number' ? best.filter((s) => (TIER_RANK[s.level] ?? -1) <= limit) : [];
+  const chosen = (matching.length ? matching : best)[0];
+  const type = /flac|wav|ape/i.test(chosen.format) ? chosen.format : (chosen.format || 'm4a');
+  return {
+    url: chosen.url,
+    type,
+    quality: chosen.level,
+    bitRate: chosen.bitRate,
+    size: chosen.size,
+  };
+}
+
+// ---------------- 歌词 ----------------
+export async function lyrics({ id: value }) {
+  const id = str(value).replace(/^qishui:/, '');
+  const body = await webTrack(id).catch(() => null);
+  if (!body) return { lrc: '', translation: '' };
+  const payloads = [body.lyric, obj(body.seo_track) && body.seo_track.lyric, trackOf(body).lyric].filter(obj);
+  let lrc = '';
+  let translation = '';
+  // KRC: [startMs,durMs]<offsetMs,durMs>字...  转 LRC 供宿主显示
+  const krcToLrc = (text) => {
+    if (typeof text !== 'string' || !text) return '';
+    if (!/^\[\d+,\d+\]/.test(text.trim())) return /\[\d+:\d+/.test(text) ? text : '';
+    const lines = [];
+    for (const line of text.split(/\r\n|\r|\n/)) {
+      const m = line.match(/^\[(\d+),(\d+)\](.*)$/);
+      if (!m) continue;
+      const ms = Number(m[1]);
+      const t = Math.floor(ms / 60000) + ':' + String(Math.floor(ms / 1000) % 60).padStart(2, '0') + '.' + String(ms % 1000).padStart(3, '0');
+      // 去掉逐字 <offset,dur> 标记，只留文字
+      const words = m[3].replace(/<\d+,\d+,\d+>/g, '');
+      lines.push('[' + t + ']' + words);
+    }
+    return lines.length ? lines.join('\n') : '';
+  };
+  for (const p of payloads) {
+    if (!lrc) lrc = krcToLrc(p.content);
+    const trans = obj(p.translations);
+    const langs = obj(p.lang_translations);
+    const cn = langs && obj(langs.CHINESE);
+    const candidate = pick(trans && trans.cn, cn && cn.content);
+    if (!translation) translation = krcToLrc(candidate);
+  }
+  return { lrc, translation };
+}
+
+// ---------------- 歌曲详情 ----------------
+export async function detail(value) {
+  const id = str(value).replace(/^qishui:/, '');
+  const body = await webTrack(id).catch(() => null);
+  if (!body) return null;
+  const song = mapSong(trackOf(body));
+  return song || null;
+}
+
+// ---------------- 二维码登录 ----------------
+let flow = null; // { token, expiresAt, created }
+
+export async function qrStart() {
+  const q = {
+    aid: '386088', passport_jssdk_version: '2.4.13', passport_jssdk_type: 'normal',
+    is_from_ttaccountsdk: '1', next: 'https://api.qishui.com',
+    need_logo: 'false', need_short_url: 'false', is_new_login: '1',
+  };
+  const body = await getJSON(PC + '/passport/web/get_qrcode/?' + queryString(q), BROWSER_AGENT);
+  const data = obj(body.data) ? body.data : body;
+  const token = str(data.token);
+  if (!token) fail('failed', '汽水音乐未返回登录二维码，请稍后重试');
+  let qrcode = str(data.qrcode_index_url || data.qrcode);
+  if (!qrcode) fail('failed', '汽水音乐未返回二维码图片');
+  // 用 base64 PNG 直接作为 signInPrompt 的 qr（宿主支持 data URL）
+  flow = { token, expiresAt: Date.now() + 180000, created: Date.now() };
+  return { token, qr: qrcode, expiresAt: flow.expiresAt };
+}
+
+function cookieJar(text) {
+  const jar = {};
+  for (const part of String(text || '').split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0) jar[part.slice(0, i).trim()] = part.slice(i + 1).trim();
+  }
+  return jar;
+}
+
+export async function qrCheck(token) {
+  if (!flow || flow.token !== token) return { status: 'expired' };
+  if (Date.now() >= flow.expiresAt) { flow = null; return { status: 'expired' }; }
+  const q = { aid: '386088', passport_jssdk_version: '2.4.13', passport_jssdk_type: 'normal', is_from_ttaccountsdk: '1' };
+  const form = new URLSearchParams({
+    token, need_logo: 'false', need_short_url: 'false', is_frontier: 'true',
+    is_new_login: '1', next: 'https://api.qishui.com',
+  });
+  const response = await fetch(PC + '/passport/web/check_qrconnect/?' + queryString(q), {
+    method: 'POST',
+    headers: { 'User-Agent': BROWSER_AGENT, 'Content-Type': 'application/x-www-form-urlencoded', Referer: 'https://api.qishui.com/' },
+    body: form.toString(),
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!response.ok) fail('failed', '汽水音乐登录检查失败（HTTP ' + response.status + '）');
+  const body = await response.json();
+  const data = obj(body.data) ? body.data : body;
+  const error = Math.trunc(num(pick(data.error_code, body.error_code, body.status_code)));
+  const status = str(pick(data.status, data.qr_status, body.status)).toLowerCase();
+  if (['expired', 'cancelled', 'canceled', 'timeout', '-1'].includes(status) || error === 2 || error === 10001) {
+    flow = null;
+    return { status: 'expired' };
+  }
+  if (error === 2046 || ['1', 'scanned', 'scaned'].includes(status)) return { status: 'scanned' };
+  if (status === 'new' || status === 'unscanned') return { status: 'waiting' };
+  if (!['confirmed', '3', 'success', 'confirm'].includes(status)) return { status: 'waiting' };
+  // 收集 cookie：Set-Cookie + 返回体里的 session_cookie
+  const jar = {};
+  for (const line of response.headers.getSetCookie ? response.headers.getSetCookie() : []) {
+    Object.assign(jar, cookieJar(line.split(';')[0]));
+  }
+  const sessionCookie = str(pick(data.session_cookie, data.cookie));
+  if (sessionCookie) Object.assign(jar, cookieJar(sessionCookie));
+  const sessionId = str(pick(jar.sessionid, jar.sessionid_ss));
+  if (!sessionId) return { status: 'scanned' }; // 确认cookie可能稍后到，继续等
+  const cookie = Object.keys(jar).map((k) => k + '=' + jar[k]).join('; ');
+  // 拉取昵称
+  let nickname = '汽水音乐用户';
+  try {
+    const profile = await signed('/luna/pc/user/profile', {}, null);
+    const u = obj(profile.user) ? profile.user : (obj(profile.data) && obj(profile.data.user) ? profile.data.user : profile);
+    nickname = str(pick(u && u.nickname, u && u.name)) || nickname;
+  } catch { /* 昵称拿不到不影响登录 */ }
+  session = { sessionId, cookie, nickname, updatedAt: Date.now() };
+  saveSession();
+  flow = null;
+  return { status: 'confirmed', account: currentAccount() };
+}
+
+export function qrCancel() {
+  flow = null;
+}
+
+// 手动 Cookie 登录（二维码失败时的备选）
+export async function loginWithCookie(cookieText) {
+  const cookie = String(cookieText || '').trim();
+  if (!cookie) fail('signIn', '请先填入 Cookie');
+  const jar = cookieJar(cookie);
+  const sessionId = str(pick(jar.sessionid, jar.sessionid_ss));
+  if (!sessionId) fail('signIn', 'Cookie 中缺少 sessionid，请重新复制');
+  session = { sessionId, cookie, nickname: '汽水音乐用户', updatedAt: Date.now() };
+  saveSession();
+  // 验证并取昵称
+  try {
+    const profile = await signed('/luna/pc/user/profile', {}, null);
+    const u = obj(profile.user) ? profile.user : (obj(profile.data) && obj(profile.data.user) ? profile.data.user : profile);
+    const nickname = str(pick(u && u.nickname, u && u.name));
+    if (nickname) { session.nickname = nickname; saveSession(); }
+  } catch { /* 保留手工登录 */ }
+  return currentAccount();
+}

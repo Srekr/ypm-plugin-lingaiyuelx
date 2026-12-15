@@ -123,5 +123,9 @@
   "已开始下载：": "Descarga iniciada: ",
   "已加入下载队列，可在控制台查看进度": "Añadido a la cola; consulta el progreso en la consola",
   "下载失败": "Error de descarga",
-  "无法连接本地控制台": "No se puede conectar con la consola local"
+  "无法连接本地控制台": "No se puede conectar con la consola local",
+  "正在获取汽水音乐登录二维码…": "Obteniendo código QR de Qishui…",
+  "请用「抖音 App」扫码，并在手机上确认登录": "Escanea con la app Douyin y confirma en tu móvil",
+  "等待扫码：请用抖音 App 扫码": "Esperando escaneo: usa la app Douyin",
+  "登录成功": "Sesión iniciada"
 }

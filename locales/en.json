@@ -123,5 +123,9 @@
   "已开始下载：": "Download started: ",
   "已加入下载队列，可在控制台查看进度": "Added to download queue; check progress in the console",
   "下载失败": "Download failed",
-  "无法连接本地控制台": "Cannot reach local console"
+  "无法连接本地控制台": "Cannot reach local console",
+  "正在获取汽水音乐登录二维码…": "Getting Qishui Music sign-in QR code…",
+  "请用「抖音 App」扫码，并在手机上确认登录": "Scan with the Douyin App and confirm on your phone",
+  "等待扫码：请用抖音 App 扫码": "Waiting for scan: scan with the Douyin App",
+  "登录成功": "Signed in"
 }
