@@ -767,7 +767,7 @@ const server = http.createServer(async (req, res) => {
     return json(res, 404, { error: 'not found' });
   } catch (e) {
     log('请求失败 ' + url.pathname + ': ' + (e && e.stack ? e.stack.split('\n')[0] : e));
-    return json(res, 500, { error: e && e.message ? e.message : String(e) });
+    return json(res, 500, { error: e && e.message ? e.message : String(e), code: e && e.code ? e.code : 'failed' });
   }
 });
 

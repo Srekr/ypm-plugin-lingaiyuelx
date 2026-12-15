@@ -55,19 +55,26 @@ export async function signIn() {
       host.signInPrompt({ qr: lastQr, text: t('请用「抖音 App」扫码，并在手机上确认登录') });
       const created = Date.now();
       let expired = false;
-      // 单个二维码轮询约 2 分钟，之后换新码
+      // 单个二维码轮询约 2 分钟，之后换新码。2.5s 间隔对齐上游，避免触发限流。
+      let verifying = 0;
       for (let i = 0; i < 80 && Date.now() - created < 120000; i++) {
-        await new Promise((r) => setTimeout(r, 1500));
+        await new Promise((r) => setTimeout(r, 2500));
         let r;
         try { r = await call('/api/qishui/check' + q({ token: lastToken }), { timeout: 12000 }); }
         catch (e) {
           if (e.code === 'failed') continue; // 网络抖动，继续轮询
-          throw e;
+          throw e; // loginState 等明确错误直接呈现给用户，不再静默重试
         }
         if (r.status === 'waiting') {
           host.signInPrompt({ qr: lastQr, text: t('等待扫码：请用抖音 App 扫码') });
         } else if (r.status === 'scanned') {
           host.signInPrompt({ qr: lastQr, text: t('已扫码，请在手机上确认登录') });
+        } else if (r.status === 'needVerify') {
+          verifying++;
+          host.signInPrompt({
+            qr: lastQr,
+            text: t(verifying === 1 ? '已扫码，请在手机抖音 App 里完成安全验证（可能需要输入验证码）' : '等待手机端完成安全验证…'),
+          });
         } else if (r.status === 'confirmed') {
           host.signInPrompt({ text: t('登录成功') });
           return r.account;
