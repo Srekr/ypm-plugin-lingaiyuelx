@@ -1,7 +1,7 @@
 {
   "id": "multisource",
   "name": "小林的音源扩展",
-  "version": "0.3.6",
+  "version": "0.3.7-ypm.1",
   "author": "Linmord",
   "repository": "https://github.com/Linmord/ypm-plugin-lingaiyuelx",
   "minAppVersion": "3.0.0",
@@ -27,6 +27,7 @@
       "*"
     ],
     "process": [
+      "C:/Program Files/nodejs/node.exe",
       "node",
       "node.exe",
       "*node*",

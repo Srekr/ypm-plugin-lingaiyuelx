@@ -28,8 +28,8 @@ function nodeCandidates() {
   const platform = (typeof host !== "undefined" && host.platform) || "";
   if (platform === "windows") {
     return [
-      "node",
       "C:/Program Files/nodejs/node.exe",
+      "node",
       "C:/Program Files (x86)/nodejs/node.exe",
     ];
   }

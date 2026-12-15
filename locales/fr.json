@@ -118,5 +118,10 @@
   "接着上次的收听": "Reprendre où vous en étiez",
   "心动模式需要先收藏或播放一些歌曲": "Le mode Heartbeat nécessite d'abord des morceaux aimés ou écoutés",
   "心动模式暂时没有可推荐的歌曲": "Le mode Heartbeat n'a aucune recommandation pour le moment",
-  "该音源不支持评论": "Cette source ne prend pas en charge les commentaires"
+  "该音源不支持评论": "Cette source ne prend pas en charge les commentaires",
+  "下载歌曲": "Télécharger le morceau",
+  "已开始下载：": "Téléchargement démarré : ",
+  "已加入下载队列，可在控制台查看进度": "Ajouté à la file ; suivez la progression dans la console",
+  "下载失败": "Échec du téléchargement",
+  "无法连接本地控制台": "Impossible de joindre la console locale"
 }

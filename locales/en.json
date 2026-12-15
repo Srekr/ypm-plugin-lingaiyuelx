@@ -118,5 +118,10 @@
   "接着上次的收听": "Pick up where you left off",
   "心动模式需要先收藏或播放一些歌曲": "Heartbeat mode needs some liked or played songs first",
   "心动模式暂时没有可推荐的歌曲": "Heartbeat mode has no recommendations right now",
-  "该音源不支持评论": "This source does not support comments"
+  "该音源不支持评论": "This source does not support comments",
+  "下载歌曲": "Download song",
+  "已开始下载：": "Download started: ",
+  "已加入下载队列，可在控制台查看进度": "Added to download queue; check progress in the console",
+  "下载失败": "Download failed",
+  "无法连接本地控制台": "Cannot reach local console"
 }

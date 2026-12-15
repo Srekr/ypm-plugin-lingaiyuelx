@@ -538,14 +538,52 @@ export function trackMenu({ track }) {
   const result = api?.trackMenu ? api.trackMenu({ track }) : [];
   // 菜单打开时不能联网，这里只加条目；直链在 menuAction 里现取。
   const items = Array.isArray(result) ? result : (result?.items || []);
+  const extras = [];
+  if (track?.id && !items.some((x) => x?.id === 'download-song')) {
+    extras.push({ id: 'download-song', title: t('下载歌曲') });
+  }
   if (track?.id && !items.some((x) => x?.id === 'copy-direct-url')) {
-    const next = [...items, { id: 'copy-direct-url', title: t('复制歌曲直链') }];
+    extras.push({ id: 'copy-direct-url', title: t('复制歌曲直链') });
+  }
+  if (extras.length) {
+    const next = [...items, ...extras];
     return Array.isArray(result) ? next : { ...result, items: next };
   }
   return result;
 }
 
+/** 下载：把歌曲信息交给本地控制台，由 Node 以最高音质取直链并流式落盘到音乐文件夹。
+ *  插件沙箱不能写任意文件、也有 32MB / 30 秒限制，所以必须走控制台。 */
+async function requestDownload(track) {
+  const artists = Array.isArray(track?.artists) ? track.artists.map((a) => a?.name).filter(Boolean) : [];
+  try {
+    const res = await fetch('http://127.0.0.1:47800/api/download', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        trackId: track?.id,
+        title: track?.name || '',
+        artist: artists.join('、'),
+        album: track?.album?.name || '',
+      }),
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) throw new Error('控制台返回 HTTP ' + res.status);
+    const out = await res.json();
+    if (!out?.ok) throw new Error(out?.error || '下载请求被拒绝');
+    host.ui.toast(t('已开始下载：') + (track?.name || ''));
+    return { toast: t('已加入下载队列，可在控制台查看进度') };
+  } catch (e) {
+    const msg = t('下载失败') + '：' + (e?.message || t('无法连接本地控制台'));
+    host.ui.toast(msg);
+    return { toast: msg };
+  }
+}
+
 export async function menuAction(args) {
+  if (args?.id === 'download-song') {
+    return requestDownload(args?.track);
+  }
   if (args?.id === 'copy-direct-url') {
     try {
       const { url } = await stream({ id: args?.track?.id });

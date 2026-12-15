@@ -4,8 +4,9 @@
 // 为什么需要它：YesPlayMusic 宿主只有一个账号槽位，两个音源的登录无法在应用内切换。
 // 插件能访问 127.0.0.1（已实测），所以把账号管理搬到本地网页，直接读写插件的 storage.json。
 import http from 'node:http';
+import https from 'node:https';
 import { spawn } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { fileURLToPath } from 'node:url';
@@ -40,6 +41,22 @@ const PLUGIN_DIR = process.env.PLUGIN_DIR
 const DATA_DIR = process.env.DATA_DIR
   || path.join(ROOT, 'plugin-data', 'multisource');
 const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
+
+// 下载曲目时临时把音质提到最高：host.setting 每次都重新读 getSettings，
+// 用计数器而非布尔值，避免多个下载并发时互相把标记关掉。
+let qualityBoostCount = 0;
+// 下载落盘目录：用户设置（settings.downloadDir）优先，其次环境变量 YPM_DOWNLOAD_DIR，最后默认 D:\music。
+// 每次下载时重新读取，改完设置立即生效，无需重启控制台。
+const DEFAULT_DOWNLOAD_DIR = (() => {
+  const custom = process.env.YPM_DOWNLOAD_DIR;
+  if (custom) return path.resolve(custom);
+  return path.resolve('D:/music');
+})();
+function getDownloadDir() {
+  const saved = readSettings().downloadDir;
+  if (typeof saved === 'string' && saved.trim()) return path.resolve(saved.trim());
+  return DEFAULT_DOWNLOAD_DIR;
+}
 
 // 由插件启动时传入 --parent <pid>：父进程没了就自己退出，
 // 避免宿主异常结束留下孤儿进程占着端口。
@@ -103,7 +120,10 @@ const loginState = {
 installHost({
   dataDir: DATA_DIR,
   pluginDir: PLUGIN_DIR,
-  getSettings: readSettings,
+  getSettings: () => {
+    const s = readSettings();
+    return qualityBoostCount > 0 ? { ...s, quality: 'hires' } : s;
+  },
   onPrompt: (value) => {
     // 只有 pending 的登录才接受二维码；取消后插件后台还在推，
     // 不拦住的话刷新页面二维码会复活。
@@ -186,6 +206,144 @@ async function status() {
   return { providers: out, settings, activeProvider: active, version };
 }
 
+/* ---------------- 下载引擎 ---------------- */
+
+// 非法文件名字符 -> 下划线，限制长度，去掉首尾空格和点（Windows 规则）
+function safeFileName(name) {
+  return String(name || '')
+    .replace(/[\\/:*?"<>|\x00-\x1f]/g, '_')
+    .replace(/[. ]+$/g, '')
+    .trim()
+    .slice(0, 120) || '未命名';
+}
+
+const EXT_BY_TYPE = {
+  flac: 'flac', m4a: 'm4a', mp3: 'mp3', ogg: 'ogg', aac: 'aac', wav: 'wav', wma: 'wma',
+};
+function fileExtension(type, url) {
+  const byType = EXT_BY_TYPE[String(type || '').toLowerCase()];
+  if (byType) return byType;
+  const m = String(url || '').split('?')[0].match(/\.(flac|m4a|mp3|ogg|aac|wav|wma)$/i);
+  return m ? m[1].toLowerCase() : 'mp3';
+}
+
+// 下载任务表：menuAction 触发后前端可轮询进度
+const downloads = [];
+let downloadSeq = 0;
+
+function findDownload(id) {
+  return downloads.find((d) => d.id === id) || null;
+}
+
+/** 以最高音质取直链（临时提升音质后恢复） */
+async function resolveBestUrl(trackId) {
+  qualityBoostCount++;
+  try {
+    const mod = await import(pathToFileURL(path.join(PLUGIN_DIR, 'index.js')).href);
+    if (typeof mod.stream !== 'function') throw new Error('插件没有 stream 接口');
+    const info = await mod.stream({ id: trackId });
+    if (!info || !info.url) throw new Error('没有可用的音频直链');
+    return info;
+  } finally {
+    qualityBoostCount--;
+  }
+}
+
+/** 跟随重定向的流式下载，写入临时文件后再原子改名 */
+function streamToFile(resourceUrl, dest, task, depth = 0) {
+  return new Promise((resolve, reject) => {
+    if (depth > 8) return reject(new Error('重定向过多'));
+    let u;
+    try { u = new URL(resourceUrl); } catch { return reject(new Error('直链地址无效')); }
+    const client = u.protocol === 'https:' ? https : http;
+    const req = client.get(resourceUrl, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+      },
+    }, (res) => {
+      const code = res.statusCode || 0;
+      if (code >= 300 && code < 400 && res.headers.location) {
+        res.resume();
+        return streamToFile(new URL(res.headers.location, resourceUrl).href, dest, task, depth + 1).then(resolve, reject);
+      }
+      if (code !== 200) {
+        res.resume();
+        return reject(new Error('音频服务返回 HTTP ' + code));
+      }
+      const total = Number(res.headers['content-length']) || 0;
+      task.size = total;
+      const tmp = dest + '.part';
+      const file = createWriteStream(tmp);
+      let received = 0;
+      res.on('data', (chunk) => {
+        received += chunk.length;
+        task.received = received;
+        if (total) task.progress = Math.min(99, Math.round((received / total) * 100));
+      });
+      res.on('error', (e) => { try { file.destroy(); unlinkSync(tmp); } catch { /* 忽略 */ } reject(e); });
+      file.on('error', (e) => { try { res.destroy(); unlinkSync(tmp); } catch { /* 忽略 */ } reject(e); });
+      file.on('finish', () => {
+        try {
+          renameSync(tmp, dest);
+          task.progress = 100;
+          resolve({ bytes: received, file: dest });
+        } catch (e) {
+          try { unlinkSync(tmp); } catch { /* 忽略 */ }
+          reject(e);
+        }
+      });
+      res.pipe(file);
+    });
+    req.setTimeout(60000, () => req.destroy(new Error('连接超时')));
+    req.on('error', reject);
+  });
+}
+
+/** 建立下载任务，异步执行 */
+function startDownload({ trackId, title, artist, album }) {
+  const id = 'dl' + (++downloadSeq);
+  const task = {
+    id,
+    title: safeFileName(title || '未命名'),
+    artist: safeFileName(artist || ''),
+    status: 'running',
+    progress: 0,
+    size: 0,
+    received: 0,
+    file: '',
+    error: '',
+    createdAt: new Date().toISOString(),
+  };
+  downloads.unshift(task);
+  if (downloads.length > 50) downloads.length = 50;
+
+  (async () => {
+    try {
+      // 任务开始时快照一次目录，单个任务内保持一致（中途改设置不影响进行中的下载）
+      const downloadDir = getDownloadDir();
+      mkdirSync(downloadDir, { recursive: true });
+      const info = await resolveBestUrl(trackId);
+      const ext = fileExtension(info.type, info.url);
+      const base = task.artist ? `${task.artist} - ${task.title}` : task.title;
+      // 同名文件加序号，避免覆盖
+      let dest = path.join(downloadDir, `${base}.${ext}`);
+      let n = 1;
+      while (existsSync(dest)) dest = path.join(downloadDir, `${base} (${n++}).${ext}`);
+      task.quality = info.quality || info.type || '';
+      const result = await streamToFile(info.url, dest, task);
+      task.file = result.file;
+      task.status = 'done';
+      log('下载完成: ' + path.basename(result.file) + ' (' + result.bytes + ' bytes)');
+    } catch (e) {
+      task.status = 'error';
+      task.error = e && e.message ? e.message : String(e);
+      log('下载失败 ' + task.title + ': ' + task.error);
+    }
+  })();
+
+  return task;
+}
+
 function json(res, code, body) {
   const text = JSON.stringify(body);
   res.writeHead(code, {
@@ -213,6 +371,34 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (url.pathname === '/api/status') return json(res, 200, await status());
+
+    // 下载目录：读取当前值 / 校验并保存新值（空值恢复默认）
+    if (url.pathname === '/api/download-dir') {
+      if (req.method === 'GET') return json(res, 200, { downloadDir: getDownloadDir() });
+      if (req.method === 'POST') {
+        const body = await readBody(req);
+        const raw = typeof body?.path === 'string' ? body.path.trim() : '';
+        if (!raw) {
+          const s = readSettings();
+          delete s.downloadDir;
+          writeSettings(s);
+          return json(res, 200, { ok: true, downloadDir: getDownloadDir() });
+        }
+        let dir;
+        try {
+          dir = path.isAbsolute(raw) ? path.resolve(raw) : path.resolve('C:/', raw);
+          mkdirSync(dir, { recursive: true });
+          // 试探写权限，避免设置了一个实际不可写的目录，到下载时才失败
+          const probe = path.join(dir, '.ypm-write-probe-' + process.pid);
+          writeFileSync(probe, '');
+          unlinkSync(probe);
+        } catch (e) {
+          return json(res, 400, { error: '目录不可写：' + (e && e.message ? e.message : String(e)) });
+        }
+        writeSettings({ ...readSettings(), downloadDir: dir });
+        return json(res, 200, { ok: true, downloadDir: getDownloadDir() });
+      }
+    }
 
     if (url.pathname === '/api/settings' && req.method === 'POST') {
       const patch = await readBody(req);
@@ -497,6 +683,28 @@ const server = http.createServer(async (req, res) => {
         prompts[name] = null;
         activeLogin = null;
       }
+      return json(res, 200, { ok: true });
+    }
+
+    // 下载：由插件右键菜单调用，立即返回任务 id，后台流式落盘
+    if (url.pathname === '/api/download' && req.method === 'POST') {
+      const body = await readBody(req);
+      if (!body?.trackId) return json(res, 400, { error: '缺少歌曲 id' });
+      const task = startDownload({
+        trackId: body.trackId,
+        title: body.title,
+        artist: body.artist,
+        album: body.album,
+      });
+      return json(res, 200, { ok: true, task, downloadDir: getDownloadDir() });
+    }
+
+    if (url.pathname === '/api/downloads') {
+      return json(res, 200, { items: downloads, downloadDir: getDownloadDir() });
+    }
+
+    if (url.pathname === '/api/download/clear' && req.method === 'POST') {
+      downloads.length = 0;
       return json(res, 200, { ok: true });
     }
 

@@ -118,5 +118,10 @@
   "接着上次的收听": "Dort weitermachen, wo du aufgehört hast",
   "心动模式需要先收藏或播放一些歌曲": "Der Heartbeat-Modus braucht zuerst gelikte oder gespielte Titel",
   "心动模式暂时没有可推荐的歌曲": "Der Heartbeat-Modus hat gerade keine Empfehlungen",
-  "该音源不支持评论": "Diese Quelle unterstützt keine Kommentare"
+  "该音源不支持评论": "Diese Quelle unterstützt keine Kommentare",
+  "下载歌曲": "Lied herunterladen",
+  "已开始下载：": "Download gestartet: ",
+  "已加入下载队列，可在控制台查看进度": "Zur Download-Warteschlange hinzugefügt; Fortschritt in der Konsole",
+  "下载失败": "Download fehlgeschlagen",
+  "无法连接本地控制台": "Lokale Konsole nicht erreichbar"
 }

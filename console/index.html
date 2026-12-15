@@ -121,6 +121,20 @@
   <div id="luoxue"></div>
 
   <div class="card">
+    <div class="row" style="margin-bottom:6px"><strong>音乐下载</strong></div>
+    <p class="hint">在播放器里右键歌曲 →「下载歌曲」即可加入队列。下载固定使用最高音质。进度每 2 秒自动刷新。</p>
+    <div class="cf-row" style="margin-bottom:8px">
+      <label style="flex:none">保存目录</label>
+      <input type="text" id="download-dir" placeholder="例如 D:\music，留空恢复默认" autocomplete="off" style="flex:1">
+      <button id="btn-save-download-dir">保存</button>
+      <button id="btn-reset-download-dir">恢复默认</button>
+    </div>
+    <p class="hint" id="download-dir-hint" style="margin:0 0 8px"></p>
+    <div id="download-list"></div>
+    <div class="btn-row"><button id="btn-clear-downloads">清空记录</button></div>
+  </div>
+
+  <div class="card">
     <div class="row" style="margin-bottom:6px"><strong>插件设置</strong></div>
     <div id="settings"></div>
     <p class="hint">这些设置与播放器内「设置 → 插件 → 小林的音源扩展」是同一份数据，改任一处都会生效。</p>
@@ -622,6 +636,80 @@ document.addEventListener('change', async (e) => {
   } catch (err) {
     toast('保存失败：' + err.message);
   }
+});
+
+/* ---------------- 下载队列 ---------------- */
+function renderDownloads(data) {
+  const box = document.getElementById('download-list');
+  if (!box) return;
+  const items = Array.isArray(data.items) ? data.items : [];
+  if (!items.length) {
+    box.innerHTML = '<p class="hint">暂无下载任务。</p>';
+    return;
+  }
+  const stateLabel = { running: '下载中', done: '已完成', error: '失败' };
+  box.innerHTML = items.map((d) => {
+    const label = stateLabel[d.status] || d.status;
+    const title = (d.artist ? esc(d.artist) + ' - ' : '') + esc(d.title);
+    let detail = '';
+    if (d.status === 'done') {
+      detail = '已保存到下载目录' + (d.quality ? ' · ' + esc(String(d.quality)) : '');
+    } else if (d.status === 'error') {
+      detail = esc(d.error || '未知错误');
+    } else {
+      detail = '进度 ' + (d.progress || 0) + '%';
+    }
+    return '<div class="row" style="margin-bottom:8px">' +
+      '<div class="grow"><div class="name">' + title + '</div><div class="meta">' + label + ' · ' + detail + '</div></div>' +
+      '</div>';
+  }).join('');
+}
+
+async function pollDownloads() {
+  try {
+    const data = await api('/api/downloads');
+    renderDownloads(data);
+    // 只在输入框未被用户编辑时同步，避免打字被打断
+    const input = document.getElementById('download-dir');
+    if (input && document.activeElement !== input && input.dataset.dirty !== '1') input.value = data.downloadDir || '';
+    const hint = document.getElementById('download-dir-hint');
+    if (hint) hint.textContent = '当前保存位置：' + (data.downloadDir || '（未设置）');
+  } catch { /* 页面刚开时服务未就绪，等下次轮询 */ }
+}
+setInterval(pollDownloads, 2000);
+pollDownloads();
+
+document.getElementById('download-dir')?.addEventListener('input', (e) => { e.target.dataset.dirty = '1'; });
+document.getElementById('btn-save-download-dir')?.addEventListener('click', async () => {
+  const input = document.getElementById('download-dir');
+  const value = input ? input.value.trim() : '';
+  try {
+    const r = await api('/api/download-dir', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: value }),
+    });
+    if (input) { input.value = r.downloadDir; delete input.dataset.dirty; }
+    toast(value ? '下载目录已保存' : '已恢复默认下载目录');
+    await pollDownloads();
+  } catch (err) { toast('保存失败：' + err.message); }
+});
+document.getElementById('btn-reset-download-dir')?.addEventListener('click', async () => {
+  try {
+    const r = await api('/api/download-dir', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: '' }),
+    });
+    const input = document.getElementById('download-dir');
+    if (input) { input.value = r.downloadDir; delete input.dataset.dirty; }
+    toast('已恢复默认下载目录');
+    await pollDownloads();
+  } catch (err) { toast('恢复失败：' + err.message); }
+});
+
+document.getElementById('btn-clear-downloads')?.addEventListener('click', async () => {
+  try {
+    await api('/api/download/clear', { method: 'POST' });
+    renderDownloads({ items: [] });
+    toast('下载记录已清空');
+  } catch (err) { toast('清空失败：' + err.message); }
 });
 
 refresh().catch((err) => {
