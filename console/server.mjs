@@ -759,6 +759,17 @@ const server = http.createServer(async (req, res) => {
         playlistType: Number(url.searchParams.get('type') || 0),
       }));
     }
+    if (url.pathname === '/api/qishui/feedModes') {
+      return json(res, 200, await qishui.feedModes());
+    }
+    if (url.pathname === '/api/qishui/discoverMix') {
+      return json(res, 200, await qishui.discoverMix({
+        blockType: url.searchParams.get('blockType') || 'scene_mode',
+        subChannelId: Number(url.searchParams.get('subChannelId') || 0),
+        cursor: url.searchParams.get('cursor') || '',
+        count: Number(url.searchParams.get('count') || 20),
+      }));
+    }
     if (url.pathname === '/api/qishui/qr' && req.method === 'POST') {
       return json(res, 200, await qishui.qrStart());
     }

@@ -656,6 +656,71 @@ export async function liked({ offset = 0 } = {}) {
   return { tracks: acc.slice(0, 20), more: false };
 }
 
+// ---------------- 听歌模式（场景模式）----------------
+// 参考 libresoda feed.rs（2026-09 真机抓包）：
+//   POST /luna/pc/feed/mode        → feed_mode_block[].feed_mode[]（45 个场景）
+//   POST /luna/pc/discover/mix     → inner_block[].resources[].entity.playlist（场景内容）
+// 两者都需要登录 Cookie + 应用级签名，所以走这个已签名的桥。
+export async function feedModes() {
+  if (!loggedIn()) fail('signIn', '请先登录汽水音乐');
+  const body = await signed('/luna/pc/feed/mode', {}, {});
+  const modes = [];
+  const groups = [];
+  for (const block of list(body.feed_mode_block)) {
+    if (!obj(block)) continue;
+    const group = str(pick(block.title, block.type)) || '听歌模式';
+    let count = 0;
+    for (const m of list(block.feed_mode)) {
+      if (!obj(m)) continue;
+      const sm = obj(m.entity) ? m.entity.feed_scene_mode : null;
+      const name = str(m.text);
+      if (!name) continue;
+      modes.push({
+        name,
+        type: str(m.type),
+        group,
+        sceneModeId: num(sm && sm.scene_mode_id),
+        subQueueType: str(sm && sm.sub_queue_type),
+        coverUrl: coverURL(m.url_info),
+        description: str(m.cutover_toast),
+      });
+      count++;
+    }
+    if (count) groups.push({ title: group, count });
+  }
+  return { modes, groups };
+}
+
+/** 场景内容流：返回该场景下的歌单卡片，支持不透明游标翻页 */
+export async function discoverMix({ blockType = 'scene_mode', subChannelId = 0, cursor = '', count = 20 } = {}) {
+  if (!loggedIn()) fail('signIn', '请先登录汽水音乐');
+  const payload = {
+    block_type: str(blockType) || 'scene_mode',
+    sub_channel_id: num(subChannelId),
+    exposure_radio_list: [],
+  };
+  if (cursor) payload.cursor = str(cursor);
+  if (count) payload.count = num(count);
+  const body = await signed('/luna/pc/discover/mix', {}, payload);
+  const playlists = [];
+  for (const block of list(body.inner_block)) {
+    for (const resource of list(block && block.resources)) {
+      const p = obj(resource && resource.entity) ? resource.entity.playlist : null;
+      const id = obj(p) ? str(p.id) : '';
+      if (!id) continue;
+      playlists.push({
+        id,
+        name: str(pick(p.public_title, p.title)) || '未命名歌单',
+        count: num(p.count_tracks),
+        coverUrl: coverURL(p.url_cover),
+        description: str(p.desc),
+        type: num(p.type),
+      });
+    }
+  }
+  return { playlists, more: Boolean(body.has_more), cursor: str(body.next_cursor) };
+}
+
 // ---------------- 二维码登录 ----------------
 // 关键流程（对照 guowenye/qishui-api 与 libresoda 实测）：
 //  1) get_qrcode 响应里的 Set-Cookie（passport_csrf_token 等）必须在后续 check 轮询时带上，

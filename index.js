@@ -276,7 +276,75 @@ function retagPage(provider, page) {
   return out;
 }
 
+/** 汽水听歌模式（对齐 SodaM 的 Listening Modes）：
+ *  主页 = 常用场景卡 + 45 个场景入口 + 探索歌单网格；
+ *  子页 = 某个场景的歌单网格，可「换一批」。 */
+async function listeningModesPage(page) {
+  const api = registry.qishui;
+  if (!api || typeof api.feedModes !== 'function') {
+    throw Object.assign(new Error(t('该音源不支持听歌模式')), { code: 'unsupported' });
+  }
+  const rest = page.slice('listening-modes'.length).replace(/^:/, '');
+  if (!rest) {
+    const data = await api.feedModes();
+    const modes = data.modes || [];
+    const sections = [];
+    if (modes.length) {
+      sections.push({
+        style: 'modes',
+        modes: modes.slice(0, 6).map((m) => ({
+          title: m.name,
+          subtitle: m.description || t('点击进入'),
+          imageUrl: m.coverUrl,
+          // 宿主若支持 mode 直接跳页面就走这里；不支持时下面的 links 兜底
+          page: 'listening-modes:' + encodeURIComponent(m.subQueueType),
+        })),
+      });
+    }
+    sections.push({
+      title: t('全部听歌模式'),
+      links: modes.map((m) => ({
+        title: m.name,
+        page: 'listening-modes:' + encodeURIComponent(m.subQueueType),
+        subtitle: m.description || '',
+      })),
+    });
+    try {
+      const mix = await api.discoverMix({ blockType: 'scene_mode', count: 20 });
+      if (mix.playlists.length) {
+        sections.push({
+          title: t('探索更多模式'),
+          style: 'grid',
+          playlists: mix.playlists.map((p) => tagPlaylist('qishui', p)),
+        });
+      }
+    } catch (_) { /* 探索流失败不影响场景列表 */ }
+    return { title: t('听歌模式'), sections };
+  }
+
+  const type = decodeURIComponent(rest.split('|')[0]);
+  let title = type;
+  try {
+    const data = await api.feedModes();
+    const found = (data.modes || []).find((m) => m.subQueueType === type);
+    if (found) title = found.name;
+  } catch (_) { /* 标题拿不到就用场景代号 */ }
+  const mix = await api.discoverMix({ blockType: type, count: 30 });
+  const sections = [];
+  if (mix.playlists.length) {
+    sections.push({ style: 'grid', playlists: mix.playlists.map((p) => tagPlaylist('qishui', p)) });
+  } else {
+    sections.push({ title: t('这个场景暂时没有歌单'), links: [] });
+  }
+  sections.push({ links: [{ title: t('换一批'), page: 'listening-modes:' + encodeURIComponent(type) + '|' + Date.now() }] });
+  return { title, sections };
+}
+
 export async function browse({ page = '' }) {
+  // 汽水听歌模式是插件自己的页面，优先于 provider 前缀解析
+  if (page === 'listening-modes' || page.startsWith('listening-modes:')) {
+    return listeningModesPage(page);
+  }
   // 页面名带音源前缀：netease:charts / qq:charts
   const { provider, id } = decode(page);
   if (provider) {

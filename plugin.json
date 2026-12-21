@@ -1,7 +1,7 @@
 {
   "id": "multisource",
   "name": "小林的音源扩展",
-  "version": "0.3.8-ypm.7",
+  "version": "0.3.8-ypm.8",
   "author": "Linmord",
   "repository": "https://github.com/Srekr/ypm-plugin-lingaiyuelx",
   "minAppVersion": "3.0.0",
@@ -50,6 +50,10 @@
     {
       "title": "排行榜",
       "page": "charts"
+    },
+    {
+      "title": "听歌模式",
+      "page": "listening-modes"
     }
   ],
   "settings": [

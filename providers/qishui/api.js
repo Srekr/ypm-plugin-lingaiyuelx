@@ -186,6 +186,30 @@ export async function liked({ offset = 0 } = {}) {
   } catch { return { tracks: [], more: false }; }
 }
 
+/** 听歌模式列表（45 个场景）：name/subQueueType 足够定位一个场景 */
+export async function feedModes() {
+  const r = await call('/api/qishui/feedModes', { timeout: 20000 });
+  return { modes: r.modes || [], groups: r.groups || [] };
+}
+
+/** 场景内容流：blockType 用 feedModes 返回的 subQueueType */
+export async function discoverMix({ blockType = 'scene_mode', subChannelId = 0, cursor = '', count = 20 } = {}) {
+  const r = await call('/api/qishui/discoverMix' + q({ blockType, subChannelId, cursor, count }), { timeout: 20000 });
+  return {
+    playlists: (r.playlists || []).map((p) => ({
+      id: p.id,
+      name: p.name,
+      title: p.name,
+      coverUrl: p.coverUrl || '',
+      count: p.count || 0,
+      description: p.description || '',
+      type: p.type || 0,
+    })),
+    more: Boolean(r.more),
+    cursor: r.cursor || '',
+  };
+}
+
 export async function savedAlbums({ offset = 0 } = {}) { return { albums: [], more: false }; }
 export async function isLiked({ ids = [] } = {}) { return Object.fromEntries(ids.map((id) => [id, false])); }
 export async function like({ id: value, on }) { return { ok: false }; }

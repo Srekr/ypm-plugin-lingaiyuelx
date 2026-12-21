@@ -131,5 +131,12 @@
   "正在获取汽水音乐登录二维码…": "Getting Qishui Music sign-in QR code…",
   "请用「抖音 App」扫码，并在手机上确认登录": "Scan with the Douyin App and confirm on your phone",
   "等待扫码：请用抖音 App 扫码": "Waiting for scan: scan with the Douyin App",
-  "登录成功": "Signed in"
+  "登录成功": "Signed in",
+  "听歌模式": "Listening Modes",
+  "全部听歌模式": "All Modes",
+  "探索更多模式": "Explore More Modes",
+  "换一批": "Refresh",
+  "点击进入": "Tap to explore",
+  "该音源不支持听歌模式": "Listening modes are not available for this source",
+  "这个场景暂时没有歌单": "No playlists in this scene yet"
 }

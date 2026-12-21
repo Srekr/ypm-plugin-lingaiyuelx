@@ -131,5 +131,12 @@
   "正在获取汽水音乐登录二维码…": "Récupération du QR code Qishui…",
   "请用「抖音 App」扫码，并在手机上确认登录": "Scannez avec l’application Douyin et confirmez sur votre téléphone",
   "等待扫码：请用抖音 App 扫码": "En attente du scan : utilisez l’application Douyin",
-  "登录成功": "Connecté"
+  "登录成功": "Connecté",
+  "听歌模式": "Modes d'écoute",
+  "全部听歌模式": "Tous les modes",
+  "探索更多模式": "Explorer plus de modes",
+  "换一批": "Actualiser",
+  "点击进入": "Toucher pour entrer",
+  "该音源不支持听歌模式": "Cette source ne prend pas en charge les modes",
+  "这个场景暂时没有歌单": "Aucune playlist dans ce scénario"
 }
