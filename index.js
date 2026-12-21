@@ -79,9 +79,15 @@ function currentSources() {
 
 function homeOrder() {
   // 首页只跟随当前账号：登的是哪个平台就用哪个平台的推荐。
+  // 关键：必须和 account() 一样过滤掉 hiddenProviders。宿主设置面板里的
+  // activeProvider 可能还是旧的 netease，但 netease 已被 signOut 隐藏，
+  // 不能让它把首页拉回网易云。
+  const skip = hidden();
   const account = activeAccountProvider();
-  if (!account) return PROVIDERS;
-  return [account, ...PROVIDERS.filter((x) => x !== account)];
+  const order = account ? [account, ...PROVIDERS.filter((x) => x !== account)] : PROVIDERS;
+  const visible = order.filter((x) => !skip.includes(x));
+  console.warn('[diag] homeOrder account=' + account + ' skip=' + skip.join(',') + ' order=' + visible.join(','));
+  return visible.length ? visible : PROVIDERS;
 }
 
 /**
@@ -92,11 +98,12 @@ function activeAccountProvider() {
   const raw = typeof host.setting === 'function' ? host.setting('activeProvider') : '';
   const configured = String(raw || '').trim();
   const skip = hidden();
-  // 显式设置 activeProvider 优先于 hidden：控制台扫码登录汽水不会走插件 signIn()，
-  // hiddenProviders 里可能还留着 qishui；用户在控制台明确选了它就该生效。
-  if (PROVIDERS.includes(configured)) return configured;
+  // 显式设置也要受 hidden 约束：宿主设置面板里的 activeProvider 常常是旧的
+  // netease，而 netease 已被 signOut 隐藏。让它优先会把首页拉回网易云。
+  // 真正可靠的是 shownProvider——account() 显示哪个账号就写哪个。
   const shown = store.get('shownProvider');
   if (PROVIDERS.includes(shown) && !skip.includes(shown)) return shown;
+  if (PROVIDERS.includes(configured) && !skip.includes(configured)) return configured;
   const recent = store.get('lastSignInProvider');
   return PROVIDERS.includes(recent) && !skip.includes(recent) ? recent : '';
 }
