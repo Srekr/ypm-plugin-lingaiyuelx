@@ -322,16 +322,31 @@ async function listeningModesPage(page) {
     const modes = data.modes || [];
     const sections = [];
     if (modes.length) {
-      sections.push({
-        style: 'modes',
-        modes: modes.slice(0, 6).map((m) => ({
+      // 宿主把 mode 卡渲染成带「播放」按钮的卡片，点播放时它直接消费 tracks。
+      // 所以每张场景卡必须带真实曲目（id 带 qishui: 前缀），否则点播放没反应。
+      const featured = modes.slice(0, 6);
+      const cards = await Promise.all(featured.map(async (m) => {
+        const card = {
           title: m.name,
           subtitle: m.description || t('点击进入'),
           imageUrl: m.coverUrl,
-          // 宿主若支持 mode 直接跳页面就走这里；不支持时下面的 links 兜底
           page: 'listening-modes:' + encodeURIComponent(m.subQueueType),
-        })),
-      });
+        };
+        try {
+          const mix = await api.discoverMix({ blockType: m.subQueueType, count: 1 });
+          if (mix.playlists.length) {
+            const pl = mix.playlists[0];
+            const page = await api.playlist({ id: pl.id, type: pl.type || 0 });
+            const tracks = (page.tracks || []).slice(0, 30).map((x) => ({
+              ...x,
+              id: String(x.id || '').startsWith('qishui:') ? x.id : 'qishui:' + x.id,
+            }));
+            if (tracks.length) card.tracks = tracks;
+          }
+        } catch (_) { /* 单个场景拿不到曲目就只展示可跳转的卡 */ }
+        return card;
+      }));
+      sections.push({ style: 'modes', modes: cards });
     }
     sections.push({
       title: t('全部听歌模式'),
