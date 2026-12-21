@@ -255,10 +255,35 @@ export async function home() {
   for (const name of homeOrder()) {
     try {
       const page = await registry[name].home();
-      if (page) return retagPage(name, page);
+      if (page) return injectHomeEntry(retagPage(name, page));
     } catch (_) { /* 换下一个音源 */ }
   }
   throw Object.assign(new Error(t('没有可用的音源')), { code: 'setup' });
+}
+
+/** 宿主不读 plugin.json 的 navigation 字段，自定义页只能从首页链接 / 发现页 tab 进入。
+ *  首页顶部放一个明确的「听歌模式」入口，点击走 browse({page:'listening-modes'})。 */
+function injectHomeEntry(page) {
+  if (!page || typeof page !== 'object') return page;
+  const sections = Array.isArray(page.sections) ? [...page.sections] : [];
+  const entryTitle = t('汽水听歌模式');
+  if (!sections.some((s) => s && s.title === entryTitle)) {
+    sections.unshift({
+      title: entryTitle,
+      links: [{ title: t('进入听歌模式 · 45 个场景'), page: 'listening-modes', subtitle: t('驾车 / 通勤 / 深夜 EMO …') }],
+    });
+  }
+  return { ...page, sections };
+}
+
+/** 发现页顶部 tab 注入「听歌模式」，对齐 SodaM 的 Listening Modes 入口。 */
+function injectBrowseTab(page) {
+  if (!page || typeof page !== 'object') return page;
+  const tabs = Array.isArray(page.tabs) ? [...page.tabs] : [];
+  if (!tabs.some((x) => x && x.page === 'listening-modes')) {
+    tabs.unshift({ title: t('听歌模式'), page: 'listening-modes' });
+  }
+  return { ...page, tabs };
 }
 
 function retagPage(provider, page) {
@@ -357,7 +382,7 @@ export async function browse({ page = '' }) {
   for (const name of currentSources()) {
     try {
       const page0 = await registry[name].browse({ page: id });
-      if (page0) return retagPage(name, page0);
+      if (page0) return injectBrowseTab(retagPage(name, page0));
     } catch (e) {
       if (!first) first = e;
     }
