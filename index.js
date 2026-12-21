@@ -330,19 +330,12 @@ async function listeningModesPage(page) {
           title: m.name,
           subtitle: m.description || t('点击进入'),
           imageUrl: m.coverUrl,
-          page: 'listening-modes:' + encodeURIComponent(m.subQueueType),
+          page: 'listening-modes:' + encodeURIComponent(m.subQueueType) + '|' + (m.sceneModeId || 0),
         };
         try {
-          const mix = await api.discoverMix({ blockType: m.subQueueType, count: 1 });
-          if (mix.playlists.length) {
-            const pl = mix.playlists[0];
-            const page = await api.playlist({ id: pl.id, type: pl.type || 0 });
-            const tracks = (page.tracks || []).slice(0, 30).map((x) => ({
-              ...x,
-              id: String(x.id || '').startsWith('qishui:') ? x.id : 'qishui:' + x.id,
-            }));
-            if (tracks.length) card.tracks = tracks;
-          }
+          // 官方场景推荐曲目（song-tab + scene_mode_id），与汽水听歌模式一致
+          const feed = await api.sceneTracks({ sceneModeId: m.sceneModeId, subQueueType: m.subQueueType, first: true });
+          if (feed.tracks.length) card.tracks = feed.tracks.slice(0, 30);
         } catch (_) { /* 单个场景拿不到曲目就只展示可跳转的卡 */ }
         return card;
       }));
@@ -352,7 +345,7 @@ async function listeningModesPage(page) {
       title: t('全部听歌模式'),
       links: modes.map((m) => ({
         title: m.name,
-        page: 'listening-modes:' + encodeURIComponent(m.subQueueType),
+        page: 'listening-modes:' + encodeURIComponent(m.subQueueType) + '|' + (m.sceneModeId || 0),
         subtitle: m.description || '',
       })),
     });
@@ -369,21 +362,29 @@ async function listeningModesPage(page) {
     return { title: t('听歌模式'), sections };
   }
 
-  const type = decodeURIComponent(rest.split('|')[0]);
+  const parts = rest.split('|');
+  const type = decodeURIComponent(parts[0]);
+  const sceneModeId = Number(parts[1]) || 0;
   let title = type;
   try {
     const data = await api.feedModes();
     const found = (data.modes || []).find((m) => m.subQueueType === type);
     if (found) title = found.name;
   } catch (_) { /* 标题拿不到就用场景代号 */ }
-  const mix = await api.discoverMix({ blockType: type, count: 30 });
+  // 场景子页直接返回该场景的推荐歌曲流（对齐 SodaM 听歌模式：选场景→听歌，不是歌单网格）
   const sections = [];
-  if (mix.playlists.length) {
-    sections.push({ style: 'grid', playlists: mix.playlists.map((p) => tagPlaylist('qishui', p)) });
-  } else {
-    sections.push({ title: t('这个场景暂时没有歌单'), links: [] });
+  try {
+    const feed = await api.sceneTracks({ sceneModeId, subQueueType: type, first: true });
+    if (feed.tracks.length) {
+      sections.push({ title: title, style: 'songs', tracks: feed.tracks });
+    } else {
+      sections.push({ title: t('这个场景暂时没有歌曲'), links: [] });
+    }
+    // 换一批：timestamp 让宿主当作新页面重新请求 song-tab 拿下一批
+    sections.push({ links: [{ title: t('换一批'), page: 'listening-modes:' + encodeURIComponent(type) + '|' + sceneModeId + '|' + Date.now() }] });
+  } catch (e) {
+    sections.push({ title: t('这个场景暂时没有歌曲'), links: [] });
   }
-  sections.push({ links: [{ title: t('换一批'), page: 'listening-modes:' + encodeURIComponent(type) + '|' + Date.now() }] });
   return { title, sections };
 }
 

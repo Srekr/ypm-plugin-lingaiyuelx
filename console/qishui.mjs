@@ -497,22 +497,44 @@ function collectStreams(track, player, fullMS) {
 }
 
 async function streams(id) {
-  const body = await webTrack(id);
-  const track = trackOf(body);
-  const fullMS = num(track.duration) || 0;
-  const player = obj(body.track_player) ? body.track_player
-    : obj(body.seo_track && body.seo_track.track_player) ? body.seo_track.track_player : {};
-  let list = collectStreams(track, player, fullMS);
+  // 关键：登录态 signed('/luna/pc/track_v2') 才返回完整音频（实测 durationMs=完整时长），
+  // 游客 webTrack 只给 ~30s 试听片段。已登录时优先用签名流，web 流作为兜底/补充。
+  let fullBody = null;
+  let fullMS = 0;
+  if (loggedIn()) {
+    try {
+      fullBody = await signed('/luna/pc/track_v2', {}, {
+        track_id: id, media_type: 'track', queue_type: 'favorite_track_playlist', scene_name: 'library',
+      });
+      fullMS = num(trackOf(fullBody).duration) || 0;
+    } catch (e) { qdiag('stream signed track_v2 失败 id=' + id + ' err=' + (e && e.message || e)); fullBody = null; /* 签名失败退回 web */ }
+  }
+
+  const webBody = fullBody || await webTrack(id).catch(() => null);
+  const track = trackOf(webBody || {});
+  if (!fullMS) fullMS = num(track.duration) || 0;
+  let list = [];
+  if (fullBody) {
+    const player = obj(fullBody.track_player) ? fullBody.track_player
+      : obj(fullBody.seo_track && fullBody.seo_track.track_player) ? fullBody.seo_track.track_player : {};
+    list = collectStreams(track, player, fullMS);
+    qdiag('stream signed OK id=' + id + ' fullMS=' + fullMS + ' playerKeys=' + Object.keys(player).join(',') + ' list=' + list.length + ' trackDuration=' + num(track.duration));
+  }
   // 兜底：video_model 里的 url_player_info 再取一次
-  if (!list.length) {
-    const address = str(player.url_player_info);
-    if (address) {
-      try {
-        const r = await getJSON(address, BROWSER_AGENT);
-        const data = obj(r.Result) || obj(r.result) || {};
-        const info = obj(data.Data) || obj(data.data) || {};
-        list = collectStreams(track, { video_model: pick(info.PlayInfoList, info.play_info_list) }, fullMS);
-      } catch { /* 兜底失败就交给下面报错 */ }
+  if (!list.length && webBody) {
+    const player = obj(webBody.track_player) ? webBody.track_player
+      : obj(webBody.seo_track && webBody.seo_track.track_player) ? webBody.seo_track.track_player : {};
+    list = collectStreams(track, player, fullMS);
+    if (!list.length) {
+      const address = str(player.url_player_info);
+      if (address) {
+        try {
+          const r = await getJSON(address, BROWSER_AGENT);
+          const data = obj(r.Result) || obj(r.result) || {};
+          const info = obj(data.Data) || obj(data.data) || {};
+          list = collectStreams(track, { video_model: pick(info.PlayInfoList, info.play_info_list) }, fullMS);
+        } catch { /* 兜底失败就交给下面报错 */ }
+      }
     }
   }
   // 试听片段过滤：durationMs 明显小于完整时长且小于 ~60s 的跳过
@@ -734,6 +756,39 @@ export async function discoverMix({ blockType = 'scene_mode', subChannelId = 0, 
     }
   }
   return { playlists, more: Boolean(body.has_more), cursor: str(body.next_cursor) };
+}
+
+/** 听歌模式的场景歌曲流：点场景后直接连续播放的真实曲目（对齐 SodaM 的 song-tab）。
+ *  sceneModeId 来自 feedModes()；subQueueType 作为 preference_mode 兜底。
+ *  首屏 is_first_request=true，翻页靠 cursor + played_media。 */
+export async function sceneTracks({ sceneModeId = 0, subQueueType = '', cursor = '', played = [], first = false } = {}) {
+  if (!loggedIn()) fail('signIn', '请先登录汽水音乐');
+  const payload = {
+    played_media: Array.isArray(played) ? played : [],
+    did_first_use_time: Math.floor(Date.now() / 1000),
+    is_first_request: Boolean(first) || !cursor,
+    is_did_first_request: Boolean(first) || !cursor,
+    feed_counts: { mix_session_count: first || !cursor ? 0 : 1 },
+  };
+  if (num(sceneModeId) > 0) payload.feed_preference = { scene_mode_id: num(sceneModeId) };
+  else if (str(subQueueType) && str(subQueueType) !== 'default') payload.feed_preference = { preference_mode: str(subQueueType) };
+  if (cursor) payload.cursor = str(cursor);
+  const body = await signed('/luna/pc/feed/song-tab', {}, payload);
+  const tracks = [];
+  const seen = new Set();
+  for (const resource of list(body.items)) {
+    const t = trackEntity(resource);
+    if (!t) continue;
+    const song = mapSong(t);
+    if (!song || seen.has(song.id)) continue;
+    seen.add(song.id);
+    tracks.push(song);
+  }
+  return {
+    tracks,
+    more: body.has_more === undefined ? true : Boolean(body.has_more),
+    cursor: str(pick(body.next_cursor, body.cursor)),
+  };
 }
 
 // ---------------- 二维码登录 ----------------

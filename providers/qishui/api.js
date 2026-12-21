@@ -159,7 +159,8 @@ export async function home() {
     const { modes } = await feedModes();
     if (modes.length) {
       const featured = modes.slice(0, 8);
-      // 每个场景的 subQueueType 作为 blockType 拿代表歌单，再取曲目
+      // 用官方场景推荐队列（song-tab + feed_preference）拿该场景的真实曲目，
+      // 这才是 SodaM「听歌模式」的连续播放内容，而不是随便一个歌单的歌。
       const cards = await Promise.all(featured.map(async (m) => {
         const card = {
           title: m.name,
@@ -167,17 +168,8 @@ export async function home() {
           imageUrl: m.coverUrl || '',
         };
         try {
-          const mix = await discoverMix({ blockType: m.subQueueType, count: 1 });
-          if (mix.playlists.length) {
-            const pl = mix.playlists[0];
-            card.playlist = 'qishui:' + pl.id; // 裸 id 加前缀，点进详情页也对
-            const page = await playlist({ id: pl.id, type: pl.type || 0 });
-            const tracks = (page.tracks || []).slice(0, 30).map((x) => ({
-              ...x,
-              id: String(x.id || '').startsWith('qishui:') ? x.id : 'qishui:' + x.id,
-            }));
-            if (tracks.length) card.tracks = tracks;
-          }
+          const feed = await sceneTracks({ sceneModeId: m.sceneModeId, subQueueType: m.subQueueType, first: true });
+          if (feed.tracks.length) card.tracks = feed.tracks.slice(0, 30);
         } catch (_) { /* 单个场景拿不到曲目就只展示卡片 */ }
         return card;
       }));
@@ -263,6 +255,21 @@ export async function discoverMix({ blockType = 'scene_mode', subChannelId = 0, 
       count: p.count || 0,
       description: p.description || '',
       type: p.type || 0,
+    })),
+    more: Boolean(r.more),
+    cursor: r.cursor || '',
+  };
+}
+
+/** 听歌模式场景歌曲流：点场景直接连续播放的真实曲目（对齐 SodaM） */
+export async function sceneTracks({ sceneModeId = 0, subQueueType = '', cursor = '', played = [], first = false } = {}) {
+  const params = { sceneModeId, subQueueType, cursor, first: first ? 1 : '' };
+  if (played.length) params.played = JSON.stringify(played);
+  const r = await call('/api/qishui/sceneTracks' + q(params), { timeout: 25000 });
+  return {
+    tracks: (r.tracks || []).map((x) => ({
+      ...x,
+      id: String(x.id || '').startsWith('qishui:') ? x.id : 'qishui:' + x.id,
     })),
     more: Boolean(r.more),
     cursor: r.cursor || '',

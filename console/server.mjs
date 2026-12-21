@@ -770,6 +770,17 @@ const server = http.createServer(async (req, res) => {
         count: Number(url.searchParams.get('count') || 20),
       }));
     }
+    if (url.pathname === '/api/qishui/sceneTracks') {
+      let played = [];
+      try { played = JSON.parse(url.searchParams.get('played') || '[]'); } catch { played = []; }
+      return json(res, 200, await qishui.sceneTracks({
+        sceneModeId: Number(url.searchParams.get('sceneModeId') || 0),
+        subQueueType: url.searchParams.get('subQueueType') || '',
+        cursor: url.searchParams.get('cursor') || '',
+        played,
+        first: url.searchParams.get('first') === '1',
+      }));
+    }
     if (url.pathname === '/api/qishui/qr' && req.method === 'POST') {
       return json(res, 200, await qishui.qrStart());
     }
