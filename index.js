@@ -92,9 +92,9 @@ function activeAccountProvider() {
   const raw = typeof host.setting === 'function' ? host.setting('activeProvider') : '';
   const configured = String(raw || '').trim();
   const skip = hidden();
-  // 显式设置优先；其次用 account() 实际展示的那个账号（控制台扫码登录时
-  // lastSignInProvider 仍是旧平台，不能拿它当当前音源）
-  if (PROVIDERS.includes(configured) && !skip.includes(configured)) return configured;
+  // 显式设置 activeProvider 优先于 hidden：控制台扫码登录汽水不会走插件 signIn()，
+  // hiddenProviders 里可能还留着 qishui；用户在控制台明确选了它就该生效。
+  if (PROVIDERS.includes(configured)) return configured;
   const shown = store.get('shownProvider');
   if (PROVIDERS.includes(shown) && !skip.includes(shown)) return shown;
   const recent = store.get('lastSignInProvider');

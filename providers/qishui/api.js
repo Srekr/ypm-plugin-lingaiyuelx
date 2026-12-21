@@ -145,7 +145,57 @@ export async function detail(value) {
 function unsupported(what) {
   fail('unsupported', '汽水音乐暂未开放' + what + '，该功能将由其他音源提供');
 }
-export async function home() { unsupported('首页推荐'); }
+/** 汽水首页：把「听歌模式」的场景歌单直接放到首页。
+ *  homeOrder 把当前账号（qishui）排第一，所以登录汽水后首页就是这个。
+ *  prefs.json homeLayout 只允许 modes / shelf，所以只返回这两种 section；
+ *  裸 links / tabs 会被宿主过滤，不要再往里加。 */
+export async function home() {
+  const sections = [];
+
+  // 场景卡：modes 是首页确定渲染的类型。每张卡带一个真实歌单 id（playlist 字段），
+  // 点击进歌单详情页播放，避免 station 链路在汽水没有实现而点了报错。
+  try {
+    const { modes } = await feedModes();
+    if (modes.length) {
+      const featured = modes.slice(0, 8);
+      // 每个场景的 subQueueType 作为 blockType 拿一张代表歌单
+      const cards = await Promise.all(featured.map(async (m) => {
+        let playlist = '';
+        try {
+          const mix = await discoverMix({ blockType: m.subQueueType, count: 1 });
+          if (mix.playlists.length) playlist = mix.playlists[0].id;
+        } catch (_) { /* 单个场景拿不到歌单就只展示 */ }
+        return {
+          title: m.name,
+          subtitle: m.description || t('点击按这个模式听歌'),
+          imageUrl: m.coverUrl || '',
+          ...(playlist ? { playlist } : {}),
+        };
+      }));
+      sections.push({ style: 'modes', modes: cards });
+    }
+  } catch (_) { /* 场景拿不到就不放这一块 */ }
+
+  // 场景歌单流：discoverMix 返回真实汽水歌单，点击进详情页可播放。
+  try {
+    const mix = await discoverMix({ blockType: 'scene_mode', count: 24 });
+    if (mix.playlists.length) {
+      sections.push({ title: t('听歌模式 · 为你推荐'), style: 'shelf', playlists: mix.playlists });
+    }
+  } catch (_) { /* 内容流失败不影响场景卡 */ }
+
+  // 我的歌单
+  try {
+    const mine = await playlists();
+    if (mine.length) {
+      sections.push({ title: t('我的歌单'), style: 'shelf', playlists: mine.slice(0, 24) });
+    }
+  } catch (_) { /* 忽略 */ }
+
+  if (!sections.length) unsupported('首页推荐');
+  return { title: t('汽水音乐'), sections };
+}
+
 export async function browse() { unsupported('发现页'); }
 
 // 已登录账号的歌单 / 收藏：走 47800 控制台签名桥（见 console/qishui.mjs）。
