@@ -315,15 +315,30 @@ function imageURL(v) {
 }
 
 function coverURL(cover) {
-  if (typeof cover === 'string') return /^https?:\/\//i.test(cover) ? cover : '';
+  if (typeof cover === 'string') return normalizeImageURL(cover);
   const c = obj(cover) ? cover : {};
   const uri = str(pick(c.uri, c.url));
   if (!uri) return '';
-  if (/^https?:\/\//i.test(uri)) return uri;
+  if (/^https?:\/\//i.test(uri)) return normalizeImageURL(uri);
   const urls = list(pick(c.urls, c.url_list));
   const base = str(urls[0]) || 'https://p3-luna.douyinpic.com/img/';
-  const tpl = str(c.template_prefix) || 'tplv-b829550vbb-resize:960:960';
-  return base + uri + '~' + tpl + '.png';
+  const tpl = str(c.template_prefix) || 'tplv-b829550vbb';
+  return normalizeImageURL(base + uri + '~' + tpl + '.png');
+}
+
+/** 抖音图片 URL 规范化：宿主图片下载器对 `~tplv-xxx.png` 返回 400，
+ *  必须带 resize 参数且以 `.image` 结尾（实测 `~tplv-xxx-resize:960:960.image` = 200）。
+ *  头像走的是另一套 URL（aweme-avatar），本来就能显示，这里不动它。 */
+function normalizeImageURL(url) {
+  const u = str(url);
+  if (!u || !/^https?:\/\//i.test(u)) return '';
+  if (!/douyinpic\.com\/img\//i.test(u)) return u; // 头像/其他域名保持原样
+  // 已经是 resize + .image 的正确格式
+  if (/~tplv-[^~]*-resize:[^~]*\.image$/i.test(u)) return u;
+  // 拆掉已有的 tplv 后缀，重新拼标准格式
+  const at = u.indexOf('~tplv-');
+  const base = at > 0 ? u.slice(0, at) : u;
+  return base + '~tplv-b829550vbb-resize:960:960.image';
 }
 
 function artistName(a) {

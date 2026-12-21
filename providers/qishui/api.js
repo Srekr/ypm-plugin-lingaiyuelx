@@ -152,25 +152,34 @@ function unsupported(what) {
 export async function home() {
   const sections = [];
 
-  // 场景卡：modes 是首页确定渲染的类型。每张卡带一个真实歌单 id（playlist 字段），
-  // 点击进歌单详情页播放，避免 station 链路在汽水没有实现而点了报错。
+  // 场景卡：modes 是首页确定渲染的类型。每张卡直接带 tracks，宿主点「播放」
+  // 就能立刻播这些曲目——比 playlist/station 更可靠（宿主对 mode 卡播放按钮
+  // 直接消费 tracks，不依赖 id 展开链路）。
   try {
     const { modes } = await feedModes();
     if (modes.length) {
       const featured = modes.slice(0, 8);
-      // 每个场景的 subQueueType 作为 blockType 拿一张代表歌单
+      // 每个场景的 subQueueType 作为 blockType 拿代表歌单，再取曲目
       const cards = await Promise.all(featured.map(async (m) => {
-        let playlist = '';
-        try {
-          const mix = await discoverMix({ blockType: m.subQueueType, count: 1 });
-          if (mix.playlists.length) playlist = mix.playlists[0].id;
-        } catch (_) { /* 单个场景拿不到歌单就只展示 */ }
-        return {
+        const card = {
           title: m.name,
           subtitle: m.description || t('点击按这个模式听歌'),
           imageUrl: m.coverUrl || '',
-          ...(playlist ? { playlist } : {}),
         };
+        try {
+          const mix = await discoverMix({ blockType: m.subQueueType, count: 1 });
+          if (mix.playlists.length) {
+            const pl = mix.playlists[0];
+            card.playlist = 'qishui:' + pl.id; // 裸 id 加前缀，点进详情页也对
+            const page = await playlist({ id: pl.id, type: pl.type || 0 });
+            const tracks = (page.tracks || []).slice(0, 30).map((x) => ({
+              ...x,
+              id: String(x.id || '').startsWith('qishui:') ? x.id : 'qishui:' + x.id,
+            }));
+            if (tracks.length) card.tracks = tracks;
+          }
+        } catch (_) { /* 单个场景拿不到曲目就只展示卡片 */ }
+        return card;
       }));
       sections.push({ style: 'modes', modes: cards });
     }
