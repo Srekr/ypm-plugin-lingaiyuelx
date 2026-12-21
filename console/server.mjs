@@ -13,7 +13,6 @@ import { fileURLToPath } from 'node:url';
 import { installHost } from './host-shim.mjs';
 import { manualCommand, planLogWindow } from './logcmd.mjs';
 import { withRemoved } from '../shared/accounts.js';
-import * as qishui from './qishui.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -117,9 +116,6 @@ const loginState = {
   netease: { status: 'idle', message: '' },
   qq: { status: 'idle', message: '' },
 };
-
-// 汽水音乐协议桥：会话持久化到同一数据目录
-qishui.init(DATA_DIR);
 
 installHost({
   dataDir: DATA_DIR,
@@ -629,7 +625,7 @@ const server = http.createServer(async (req, res) => {
 
     if (url.pathname === '/api/activeProvider' && req.method === 'POST') {
       const { provider: name } = await readBody(req);
-      if (!['netease', 'qq', 'qishui'].includes(name)) return json(res, 400, { error: '未知音源' });
+      if (!['netease', 'qq'].includes(name)) return json(res, 400, { error: '未知音源' });
       writeSettings({ ...readSettings(), activeProvider: name });
       log('当前音源切换为: ' + name);
       return json(res, 200, { ok: true, provider: name });
@@ -712,105 +708,10 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { ok: true });
     }
 
-    /* ---------------- 汽水音乐协议桥 ---------------- */
-    // 沙箱插件通过这些接口间接访问需要签名的汽水接口。
-    if (url.pathname === '/api/qishui/status') {
-      return json(res, 200, { available: true, loggedIn: Boolean(qishui.currentAccount()), account: qishui.currentAccount() });
-    }
-    if (url.pathname === '/api/qishui/search') {
-      const r = await qishui.search({
-        query: url.searchParams.get('q') || '',
-        kind: url.searchParams.get('kind') || 'tracks',
-        offset: Number(url.searchParams.get('offset') || 0),
-      });
-      return json(res, 200, r);
-    }
-    if (url.pathname === '/api/qishui/suggest') {
-      return json(res, 200, { items: await qishui.suggest({ query: url.searchParams.get('q') || '' }) });
-    }
-    if (url.pathname === '/api/qishui/stream') {
-      const r = await qishui.stream({
-        id: url.searchParams.get('id') || '',
-        quality: url.searchParams.get('quality') || 'high',
-      });
-      return json(res, 200, r);
-    }
-    if (url.pathname === '/api/qishui/lyrics') {
-      return json(res, 200, await qishui.lyrics({ id: url.searchParams.get('id') || '' }));
-    }
-    if (url.pathname === '/api/qishui/detail') {
-      return json(res, 200, { track: await qishui.detail(url.searchParams.get('id') || '') });
-    }
-    if (url.pathname === '/api/qishui/account') {
-      // 昵称/头像存在 /luna/pc/me，登录时可能没取到，这里补拉一次（十分钟内复用缓存）
-      return json(res, 200, { account: await qishui.refreshProfile() });
-    }
-    if (url.pathname === '/api/qishui/playlists') {
-      return json(res, 200, { playlists: await qishui.playlists() });
-    }
-    if (url.pathname === '/api/qishui/liked') {
-      return json(res, 200, await qishui.liked({ offset: Number(url.searchParams.get('offset') || 0) }));
-    }
-    if (url.pathname === '/api/qishui/playlist') {
-      return json(res, 200, await qishui.playlistTracks({
-        id: url.searchParams.get('id') || '',
-        cursor: url.searchParams.get('cursor') || '',
-        count: Number(url.searchParams.get('count') || 20),
-        playlistType: Number(url.searchParams.get('type') || 0),
-      }));
-    }
-    if (url.pathname === '/api/qishui/feedModes') {
-      return json(res, 200, await qishui.feedModes());
-    }
-    if (url.pathname === '/api/qishui/discoverMix') {
-      return json(res, 200, await qishui.discoverMix({
-        blockType: url.searchParams.get('blockType') || 'scene_mode',
-        subChannelId: Number(url.searchParams.get('subChannelId') || 0),
-        cursor: url.searchParams.get('cursor') || '',
-        count: Number(url.searchParams.get('count') || 20),
-      }));
-    }
-    if (url.pathname === '/api/qishui/sceneTracks') {
-      let played = [];
-      try { played = JSON.parse(url.searchParams.get('played') || '[]'); } catch { played = []; }
-      return json(res, 200, await qishui.sceneTracks({
-        sceneModeId: Number(url.searchParams.get('sceneModeId') || 0),
-        subQueueType: url.searchParams.get('subQueueType') || '',
-        cursor: url.searchParams.get('cursor') || '',
-        played,
-        first: url.searchParams.get('first') === '1',
-      }));
-    }
-    if (url.pathname === '/api/qishui/qr' && req.method === 'POST') {
-      return json(res, 200, await qishui.qrStart());
-    }
-    if (url.pathname === '/api/qishui/check') {
-      const r = await qishui.qrCheck(url.searchParams.get('token') || '');
-      // 控制台扫码登录不经过插件 signIn，这里也要把当前音源切到汽水，
-      // 否则插件侧 activeAccountProvider 还指向旧平台，音乐库/歌单读不到。
-      if (r?.status === 'confirmed') writeSettings({ ...readSettings(), activeProvider: 'qishui' });
-      return json(res, 200, r);
-    }
-    if (url.pathname === '/api/qishui/cancel' && req.method === 'POST') {
-      qishui.qrCancel();
-      return json(res, 200, { ok: true });
-    }
-    if (url.pathname === '/api/qishui/loginCookie' && req.method === 'POST') {
-      const body = await readBody(req);
-      const account = await qishui.loginWithCookie(body.cookie);
-      // 登录汽水后自动切过去，否则音乐库/歌单仍读旧平台
-      writeSettings({ ...readSettings(), activeProvider: 'qishui' });
-      return json(res, 200, { account });
-    }
-    if (url.pathname === '/api/qishui/logout' && req.method === 'POST') {
-      qishui.clearSession();
-      return json(res, 200, { ok: true });
-    }
-
     return json(res, 404, { error: 'not found' });
   } catch (e) {
     log('请求失败 ' + url.pathname + ': ' + (e && e.stack ? e.stack.split('\n')[0] : e));
-    return json(res, 500, { error: e && e.message ? e.message : String(e), code: e && e.code ? e.code : 'failed' });
+    return json(res, 500, { error: e && e.message ? e.message : String(e) });
   }
 });
 

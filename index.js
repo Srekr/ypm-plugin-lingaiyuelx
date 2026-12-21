@@ -2,7 +2,6 @@
 // 宿主只把 id 原样回传，所以命名空间是唯一能区分来源的办法。
 import * as netease from './providers/netease/api.js';
 import * as qq from './providers/qq/api.js';
-import * as qishui from './providers/qishui/api.js';
 import { encode, decode, PROVIDERS } from './shared/ids.js';
 import { scoped } from './shared/storage.js';
 import { t } from './shared/i18n.js';
@@ -10,8 +9,8 @@ import * as luoxue from './shared/luoxue.js';
 // 副作用导入：模块加载时把 Web 控制台拉起来，宿主关插件它就跟着结束
 import './shared/console-launcher.js';
 
-const registry = { netease, qq, qishui };
-const LABEL = { netease: '网易云音乐', qq: 'QQ 音乐', qishui: '汽水音乐' };
+const registry = { netease, qq };
+const LABEL = { netease: '网易云音乐', qq: 'QQ 音乐' };
 /** 搜索默认查哪些音源；网易云作为主音源，官方优先 */
 const PRIMARY = 'netease';
 /** 搜索结果总量上限：超过就不再返回 more，避免宿主无限加载把内存撑爆 */
@@ -79,15 +78,9 @@ function currentSources() {
 
 function homeOrder() {
   // 首页只跟随当前账号：登的是哪个平台就用哪个平台的推荐。
-  // 关键：必须和 account() 一样过滤掉 hiddenProviders。宿主设置面板里的
-  // activeProvider 可能还是旧的 netease，但 netease 已被 signOut 隐藏，
-  // 不能让它把首页拉回网易云。
-  const skip = hidden();
   const account = activeAccountProvider();
-  const order = account ? [account, ...PROVIDERS.filter((x) => x !== account)] : PROVIDERS;
-  const visible = order.filter((x) => !skip.includes(x));
-  console.warn('[diag] homeOrder account=' + account + ' skip=' + skip.join(',') + ' order=' + visible.join(','));
-  return visible.length ? visible : PROVIDERS;
+  if (!account) return PROVIDERS;
+  return [account, ...PROVIDERS.filter((x) => x !== account)];
 }
 
 /**
@@ -96,16 +89,11 @@ function homeOrder() {
  */
 function activeAccountProvider() {
   const raw = typeof host.setting === 'function' ? host.setting('activeProvider') : '';
-  const configured = String(raw || '').trim();
-  const skip = hidden();
-  // 显式设置也要受 hidden 约束：宿主设置面板里的 activeProvider 常常是旧的
-  // netease，而 netease 已被 signOut 隐藏。让它优先会把首页拉回网易云。
-  // 真正可靠的是 shownProvider——account() 显示哪个账号就写哪个。
-  const shown = store.get('shownProvider');
-  if (PROVIDERS.includes(shown) && !skip.includes(shown)) return shown;
-  if (PROVIDERS.includes(configured) && !skip.includes(configured)) return configured;
+  const name = String(raw || '').trim();
+  if (PROVIDERS.includes(name)) return name;
+  // 没手动选过时用最近登录的平台
   const recent = store.get('lastSignInProvider');
-  return PROVIDERS.includes(recent) && !skip.includes(recent) ? recent : '';
+  return PROVIDERS.includes(recent) ? recent : '';
 }
 
 function target(value) {
@@ -262,35 +250,10 @@ export async function home() {
   for (const name of homeOrder()) {
     try {
       const page = await registry[name].home();
-      if (page) return injectHomeEntry(retagPage(name, page));
+      if (page) return retagPage(name, page);
     } catch (_) { /* 换下一个音源 */ }
   }
   throw Object.assign(new Error(t('没有可用的音源')), { code: 'setup' });
-}
-
-/** 宿主不读 plugin.json 的 navigation 字段，自定义页只能从首页链接 / 发现页 tab 进入。
- *  首页顶部放一个明确的「听歌模式」入口，点击走 browse({page:'listening-modes'})。 */
-function injectHomeEntry(page) {
-  if (!page || typeof page !== 'object') return page;
-  const sections = Array.isArray(page.sections) ? [...page.sections] : [];
-  const entryTitle = t('汽水听歌模式');
-  if (!sections.some((s) => s && s.title === entryTitle)) {
-    sections.unshift({
-      title: entryTitle,
-      links: [{ title: t('进入听歌模式 · 45 个场景'), page: 'listening-modes', subtitle: t('驾车 / 通勤 / 深夜 EMO …') }],
-    });
-  }
-  return { ...page, sections };
-}
-
-/** 发现页顶部 tab 注入「听歌模式」，对齐 SodaM 的 Listening Modes 入口。 */
-function injectBrowseTab(page) {
-  if (!page || typeof page !== 'object') return page;
-  const tabs = Array.isArray(page.tabs) ? [...page.tabs] : [];
-  if (!tabs.some((x) => x && x.page === 'listening-modes')) {
-    tabs.unshift({ title: t('听歌模式'), page: 'listening-modes' });
-  }
-  return { ...page, tabs };
 }
 
 function retagPage(provider, page) {
@@ -308,91 +271,7 @@ function retagPage(provider, page) {
   return out;
 }
 
-/** 汽水听歌模式（对齐 SodaM 的 Listening Modes）：
- *  主页 = 常用场景卡 + 45 个场景入口 + 探索歌单网格；
- *  子页 = 某个场景的歌单网格，可「换一批」。 */
-async function listeningModesPage(page) {
-  const api = registry.qishui;
-  if (!api || typeof api.feedModes !== 'function') {
-    throw Object.assign(new Error(t('该音源不支持听歌模式')), { code: 'unsupported' });
-  }
-  const rest = page.slice('listening-modes'.length).replace(/^:/, '');
-  if (!rest) {
-    const data = await api.feedModes();
-    const modes = data.modes || [];
-    const sections = [];
-    if (modes.length) {
-      // 宿主把 mode 卡渲染成带「播放」按钮的卡片，点播放时它直接消费 tracks。
-      // 所以每张场景卡必须带真实曲目（id 带 qishui: 前缀），否则点播放没反应。
-      const featured = modes.slice(0, 6);
-      const cards = await Promise.all(featured.map(async (m) => {
-        const card = {
-          title: m.name,
-          subtitle: m.description || t('点击进入'),
-          imageUrl: m.coverUrl,
-          page: 'listening-modes:' + encodeURIComponent(m.subQueueType) + '|' + (m.sceneModeId || 0),
-        };
-        try {
-          // 官方场景推荐曲目（song-tab + scene_mode_id），与汽水听歌模式一致
-          const feed = await api.sceneTracks({ sceneModeId: m.sceneModeId, subQueueType: m.subQueueType, first: true });
-          if (feed.tracks.length) card.tracks = feed.tracks.slice(0, 30);
-        } catch (_) { /* 单个场景拿不到曲目就只展示可跳转的卡 */ }
-        return card;
-      }));
-      sections.push({ style: 'modes', modes: cards });
-    }
-    sections.push({
-      title: t('全部听歌模式'),
-      links: modes.map((m) => ({
-        title: m.name,
-        page: 'listening-modes:' + encodeURIComponent(m.subQueueType) + '|' + (m.sceneModeId || 0),
-        subtitle: m.description || '',
-      })),
-    });
-    try {
-      const mix = await api.discoverMix({ blockType: 'scene_mode', count: 20 });
-      if (mix.playlists.length) {
-        sections.push({
-          title: t('探索更多模式'),
-          style: 'grid',
-          playlists: mix.playlists.map((p) => tagPlaylist('qishui', p)),
-        });
-      }
-    } catch (_) { /* 探索流失败不影响场景列表 */ }
-    return { title: t('听歌模式'), sections };
-  }
-
-  const parts = rest.split('|');
-  const type = decodeURIComponent(parts[0]);
-  const sceneModeId = Number(parts[1]) || 0;
-  let title = type;
-  try {
-    const data = await api.feedModes();
-    const found = (data.modes || []).find((m) => m.subQueueType === type);
-    if (found) title = found.name;
-  } catch (_) { /* 标题拿不到就用场景代号 */ }
-  // 场景子页直接返回该场景的推荐歌曲流（对齐 SodaM 听歌模式：选场景→听歌，不是歌单网格）
-  const sections = [];
-  try {
-    const feed = await api.sceneTracks({ sceneModeId, subQueueType: type, first: true });
-    if (feed.tracks.length) {
-      sections.push({ title: title, style: 'songs', tracks: feed.tracks });
-    } else {
-      sections.push({ title: t('这个场景暂时没有歌曲'), links: [] });
-    }
-    // 换一批：timestamp 让宿主当作新页面重新请求 song-tab 拿下一批
-    sections.push({ links: [{ title: t('换一批'), page: 'listening-modes:' + encodeURIComponent(type) + '|' + sceneModeId + '|' + Date.now() }] });
-  } catch (e) {
-    sections.push({ title: t('这个场景暂时没有歌曲'), links: [] });
-  }
-  return { title, sections };
-}
-
 export async function browse({ page = '' }) {
-  // 汽水听歌模式是插件自己的页面，优先于 provider 前缀解析
-  if (page === 'listening-modes' || page.startsWith('listening-modes:')) {
-    return listeningModesPage(page);
-  }
   // 页面名带音源前缀：netease:charts / qq:charts
   const { provider, id } = decode(page);
   if (provider) {
@@ -405,7 +284,7 @@ export async function browse({ page = '' }) {
   for (const name of currentSources()) {
     try {
       const page0 = await registry[name].browse({ page: id });
-      if (page0) return injectBrowseTab(retagPage(name, page0));
+      if (page0) return retagPage(name, page0);
     } catch (e) {
       if (!first) first = e;
     }
@@ -436,40 +315,37 @@ export async function artist({ id }) {
  * 这里只聚合当前账号所属音源的数据。
  */
 export async function library({ kind = "tracks", offset = 0 } = {}) {
-  const preferred = activeAccountProvider() || PRIMARY;
-  const skip = hidden();
-  const order = [preferred, ...PROVIDERS.filter((x) => x !== preferred && !skip.includes(x))];
-  const empty = { [kind]: [], more: false };
-  for (const name of order) {
-    const api = registry[name];
-    if (!api || skip.includes(name)) continue;
-    let out;
-    try {
-      if (kind === "tracks") {
-        if (typeof api.liked !== "function") continue;
-        const page = await api.liked({ offset });
-        out = { tracks: (page.tracks || []).map((x) => tagTrack(name, x)), more: Boolean(page.more) };
-      } else if (kind === "albums") {
-        if (typeof api.savedAlbums !== "function") continue;
-        const list = await api.savedAlbums({ offset });
-        // 兼容两种 provider 返回：老路径直接给数组，新路径给 {albums, more}。
-        const albums = (Array.isArray(list) ? list : (list?.albums || [])).map((x) => tagAlbum(name, x));
-        out = { albums, more: Array.isArray(list) ? Boolean(list.more) : Boolean(list?.more) };
-      } else if (kind === "playlists") {
-        if (typeof api.playlists !== "function") continue;
-        const list = await api.playlists();
-        out = { playlists: (Array.isArray(list) ? list : []).map((x) => tagPlaylist(name, x)), more: false };
-      } else {
-        // 关注的歌手接口两个音源都没有，返回空而不是报错
-        return { artists: [], more: false };
-      }
-    } catch (_) {
-      continue; // 这个音源没登录/请求失败，换下一个
-    }
-    const rows = out[kind] || [];
-    if (rows.length || out.more) return out;
+  const name = activeAccountProvider() || PRIMARY;
+  const api = registry[name];
+  if (!api) throw Object.assign(new Error(t("未知音源")), { code: "unsupported" });
+
+  if (kind === "tracks") {
+    if (typeof api.liked !== "function") return { tracks: [], more: false };
+    const page = await api.liked({ offset });
+    return { tracks: (page.tracks || []).map((x) => tagTrack(name, x)), more: Boolean(page.more) };
   }
-  return empty;
+
+  if (kind === "albums") {
+    if (typeof api.savedAlbums !== "function") return { albums: [], more: false };
+    const list = await api.savedAlbums({ offset });
+    // 兼容两种 provider 返回：老路径直接给数组（收藏专辑修复），新路径给 {albums, more}。
+    const albums = (Array.isArray(list) ? list : (list?.albums || [])).map((x) => tagAlbum(name, x));
+    const more = Array.isArray(list) ? Boolean(list.more) : Boolean(list?.more);
+    return { albums, more };
+  }
+
+  if (kind === "artists") {
+    // 两个音源都没有「关注的歌手」接口，返回空而不是报错
+    return { artists: [], more: false };
+  }
+
+  if (kind === "playlists") {
+    if (typeof api.playlists !== "function") return { playlists: [], more: false };
+    const list = await api.playlists();
+    return { playlists: (Array.isArray(list) ? list : []).map((x) => tagPlaylist(name, x)), more: false };
+  }
+
+  return { more: false };
 }
 export async function playlists() {
   // 只显示当前账号所属平台的歌单；切换账号后这里跟着变
@@ -579,48 +455,6 @@ export async function stream({ id: value, quality = 'high' }) {
     if (!luoxue.listScripts().length) return null;
     const detail = await describe(provider, id).catch(() => null);
     if (!detail) return null;
-    // 回落也要跟随设置：洛雪按 128k / 320k / flac / flac24bit 分档，
-    // 以前写死 320k，等于把用户选的 Hi-Res 悄悄降级。
-    const band = {
-      standard: '128k', high: '320k', lossless: 'flac', hires: 'flac24bit',
-    }[readQuality(provider, quality)] || '320k';
-    const wrap = (hit, title) => {
-      console.warn('[fallback] ' + title + ' 从「' + hit.from + '」取到地址（' + band + '）');
-      // 按实际拿到的地址回报：脚本给 flac 时不能再写 mp3/320k，否则界面显示的是假的
-      const ext = (String(hit.url).split('?')[0].match(/\.(flac|mp3|m4a|ogg|aac)$/i) || [])[1] || '';
-      const type = ext ? ext.toLowerCase() : 'mp3';
-      const lossless = type === 'flac';
-      return {
-        url: hit.url,
-        type,
-        quality: lossless ? (band === 'flac24bit' ? 'hires' : 'lossless') : (band === '128k' ? 'standard' : 'high'),
-        bitRate: lossless ? (band === 'flac24bit' ? 9216000 : 1411200) : (band === '128k' ? 128000 : 320000),
-      };
-    };
-
-    if (provider === 'qishui') {
-      // 汽水 ID 落雪里走 qs 平台（用户导入的星海/HYW 都支持）。
-      // 先用官方 ID 直连；不行再按歌名+歌手搜其他平台。
-      // 注意汽水 detail.duration 是毫秒，而 findId 比的是秒，必须换算。
-      const title = detail.name || detail.title || '';
-      const artist = Array.isArray(detail.artists)
-        ? detail.artists.map((a) => (a && a.name) || a).filter(Boolean).join(' / ')
-        : (detail.artist || '');
-      const musicInfo = {
-        name: title, singer: artist, title, artist,
-        interval: detail.duration, duration: detail.duration,
-        songmid: id, id, musicId: id, rid: id, hash: id, FileHash: id,
-        HQFileHash: '', SQFileHash: '', source: 'qs',
-      };
-      const hit = await luoxue.resolveUrlWithId({ musicInfo, source: 'qs', quality: band }).catch(() => null)
-        || await luoxue.resolveUrl({
-          title, artist,
-          duration: Math.round((detail.duration || detail.durationMs || 0) / 1000),
-          quality: band,
-        }).catch(() => null);
-      return hit ? wrap(hit, title) : null;
-    }
-
     // 洛雪音源的平台代号：网易云 wy / QQ tx / 酷我 kw / 酷狗 kg
     const code = { netease: 'wy', qq: 'tx' }[provider];
     if (!code) return null;
@@ -631,8 +465,27 @@ export async function stream({ id: value, quality = 'high' }) {
       HQFileHash: '', SQFileHash: '',
       source: code,
     };
+    // 回落也要跟随设置：洛雪按 128k / 320k / flac / flac24bit 分档，
+    // 以前写死 320k，等于把用户选的 Hi-Res 悄悄降级。
+    const band = {
+      standard: '128k',
+      high: '320k',
+      lossless: 'flac',
+      hires: 'flac24bit',
+    }[readQuality(provider, quality)] || '320k';
     const hit = await luoxue.resolveUrlWithId({ musicInfo, source: code, quality: band });
-    return hit ? wrap(hit, detail.title) : null;
+    if (!hit) return null;
+    console.warn('[fallback] ' + detail.title + ' 用官方 ID 从「' + hit.from + '」取到地址（' + band + '）');
+    // 按实际拿到的地址回报：脚本给 flac 时不能再写 mp3/320k，否则界面显示的是假的
+    const ext = (String(hit.url).split('?')[0].match(/\.(flac|mp3|m4a|ogg|aac)$/i) || [])[1] || '';
+    const type = ext ? ext.toLowerCase() : 'mp3';
+    const lossless = type === 'flac';
+    return {
+      url: hit.url,
+      type,
+      quality: lossless ? (band === 'flac24bit' ? 'hires' : 'lossless') : (band === '128k' ? 'standard' : 'high'),
+      bitRate: lossless ? (band === 'flac24bit' ? 9216000 : 1411200) : (band === '128k' ? 128000 : 320000),
+    };
   }
 }
 
