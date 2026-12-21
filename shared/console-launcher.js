@@ -7,7 +7,7 @@
 // 所以：模块加载时 spawn 一个 node 跑 server.mjs。
 // 另外 server.mjs 自己也会盯父进程，宿主被强杀时也能退出，双保险。
 
-const CONSOLE_PORT = 47800;
+const CONSOLE_PORT = 47801;
 let consoleProc = null;
 let consoleTried = false;
 
@@ -49,6 +49,17 @@ function nodeCandidates() {
   ];
 }
 
+function notifyLaunchFailure(message) {
+  try {
+    if (typeof host !== "undefined" && host.ui && typeof host.ui.toast === "function") {
+      const text = typeof host.t === "function" ? host.t(message) : message;
+      host.ui.toast(String(text).slice(0, 120));
+      return true;
+    }
+  } catch (_) { /* 老版本宿主没有 ui.toast 时只写日志 */ }
+  return false;
+}
+
 function launch() {
   if (consoleTried) return;
   consoleTried = true;
@@ -61,20 +72,29 @@ function launch() {
   const dir = (host.dir || "").replace(/\\/g, "/");
   if (!dir) return;
   const script = dir + "/console/server.mjs";
+  const args = [script, "--plugin-dir", dir];
+  if (host.dataDir) args.push("--data-dir", String(host.dataDir));
+  if (host.pid) args.push("--parent", String(host.pid));
 
   // 依次试候选路径，第一个能起来的就用
   const candidates = nodeCandidates();
-  let lastErr = null;
+  const failures = [];
   for (const bin of candidates) {
     try {
-      consoleProc = host.spawn(bin, [script]);
+      consoleProc = host.spawn(bin, args);
       console.warn("[console] 已启动管理控制台 http://127.0.0.1:" + CONSOLE_PORT + "（" + bin + "）");
       return;
     } catch (e) {
-      lastErr = e;
+      failures.push(bin + "：" + (e && e.message ? e.message : e));
     }
   }
-  console.warn("[console] 找不到可用的 node，控制台需要手动启动" + (lastErr ? "：" + lastErr.message : ""));
+  const message = "控制台未能启动：请确认已安装 Node.js 18+，并在插件菜单开启「允许运行本机程序」，然后重新加载插件";
+  console.warn(
+    "[console] 找不到可用且已获授权的 node，控制台需要手动启动。" +
+    (failures.length ? "尝试结果：" + failures.join("；") + "。" : "") +
+    message + "。"
+  );
+  notifyLaunchFailure(message);
 }
 
 /** 插件停用时调用；spawn 的进程宿主会自己收，这里只清引用 */

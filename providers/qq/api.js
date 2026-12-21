@@ -5,6 +5,7 @@ const store = scoped('qq');
 import { t } from './i18n.js';
 import * as model from './models.js';
 import { lyricText } from './lyrics.js';
+import { detectTrialUrl, normalizeCoreQuality, qualityModeBand, qualityRank } from '../../shared/audio-probe.js';
 // 显式导出，便于宿主安装前静态识别能力。
 export { account, signIn, signOut, clearAll, accounts_, switchAccount, removeAccount, verifyAccounts } from './login.js';
 
@@ -70,10 +71,11 @@ export async function artist({ id }) {
   return { artist: model.artist({ ...singer, mid: id }), tracks: model.list(songs.songList || songs.songlist).map(model.track), albums: model.list(albums.albumList).map((x) => model.album(x.albumInfo || x)), related: [] };
 }
 
-/** 带退避的重试：官方接口偶发失败很常见，重试一两次往往就好了 */
 /** 歌单内容缓存：同一个歌单 5 分钟内重复打开不再请求服务端 */
 const PLAYLIST_TTL = 5 * 60 * 1000;
 const playlistCache = new Map();
+const DISSINFO_COOLDOWN = 2 * 60 * 1000;
+let dissInfoBlockedUntil = 0;
 
 function cacheGet(key) {
   const hit = playlistCache.get(key);
@@ -88,14 +90,69 @@ function cacheSet(key, value) {
   playlistCache.set(key, { at: Date.now(), value });
 }
 
-async function withRetry(fn, times = 2) {
-  for (let i = 0; ; i++) {
-    try { return await fn(); }
-    catch (e) {
-      // 只重试「服务端拒绝」这类临时错误，登录失效/参数错误不重试
-      if (i >= times || (e && e.code && e.code !== 'failed')) throw e;
-      await new Promise((r) => setTimeout(r, 700 * (i + 1)));
+const dissRejected = (e) => Boolean(e && e.code === 'failed' && /500003|500020/.test(String(e.message || '')));
+
+function playlistPage(data) {
+  const page = data?.cdlist?.[0] || data;
+  if (!page) return null;
+  const dirinfo = page.dirinfo || {};
+  const rows = model.list(page.songlist);
+  return {
+    info: { ...page, ...dirinfo },
+    rows,
+    total: Number(page.total_song_num ?? page.songnum ?? dirinfo.songnum ?? rows.length) || rows.length,
+  };
+}
+
+async function webPlaylist(id) {
+  const data = await webGet('/qzone-music/fcg-bin/fcg_ucc_getcdinfo_byids_cp.fcg', {
+    type: '1', json: '1', utf8: '1', onlysong: '0', disstid: String(id),
+    format: 'json', g_tk: '5381', loginUin: '0', hostUin: '0',
+  });
+  const page = playlistPage(data);
+  if (!page || !Array.isArray(data?.cdlist?.[0]?.songlist)) fail('unavailable', 'QQ 音乐未返回这个歌单');
+  return page;
+}
+
+async function dissInfoPlaylist(id) {
+  const data = await cgi('music.srfDissInfo.DissInfo', 'CgiGetDiss', {
+    disstid: id, dirid: 0, tag: 1, userinfo: 1, orderlist: 1,
+    song_begin: 0, song_num: 300, onlysonglist: 0,
+  });
+  const page = playlistPage(data);
+  if (!page) fail('unavailable', 'QQ 音乐未返回这个歌单');
+  return page;
+}
+
+async function aiDissInfoPlaylist(id) {
+  const data = await cgi('music.srfDissInfo.aiDissInfo', 'uniform_get_Dissinfo', {
+    disstid: id, userinfo: 1, tag: 1, orderlist: 1,
+    song_begin: 0, song_num: 300, onlysonglist: 0,
+  });
+  const page = playlistPage(data);
+  if (!page) fail('unavailable', 'QQ 音乐未返回这个歌单');
+  return page;
+}
+
+async function cgiPlaylist(id) {
+  const errors = [];
+  if (Date.now() >= dissInfoBlockedUntil) {
+    try {
+      return await dissInfoPlaylist(id);
+    } catch (e) {
+      errors.push(e);
+      if (dissRejected(e)) {
+        dissInfoBlockedUntil = Date.now() + DISSINFO_COOLDOWN;
+        console.warn('[qq] DissInfo 触发临时限流，接下来 2 分钟直接走备用歌单接口');
+      } else if (e.code === 'signIn') {
+        throw e;
+      }
     }
+  }
+  try {
+    return await aiDissInfoPlaylist(id);
+  } catch (e) {
+    throw errors[0] || e;
   }
 }
 
@@ -104,23 +161,29 @@ export async function playlist({ id }) {
   const cached = cacheGet(cacheKey);
   if (cached) return cached;
 
-  const params = { disstid: numeric(id), dirid: 0, tag: 1, userinfo: 1, orderlist: 1 };
-  let info;
-  // 到上限就停，不再继续翻页：歌单可能上千首，全量拉取又慢又浪费请求，
-  // 而且一次给宿主上千条会让它渲染到内存耗尽闪退。
-  const rows = [];
-  let total = 0;
-  for (let begin = 0; begin < PLAYLIST_MAX; begin += 300) {
-    const data = await withRetry(() => cgi('music.srfDissInfo.DissInfo', { ...params, song_begin: begin, song_num: 300, onlysonglist: begin ? 1 : 0 }));
-    const page = data.cdlist?.[0] || data;
-    if (!info) info = page;
-    const list = model.list(page.songlist);
-    total = Number(page.total_song_num ?? page.songnum ?? list.length) || list.length;
-    rows.push(...list);
-    if (!list.length || rows.length >= total) break;
+  const playlistId = numeric(id);
+  let page = null;
+  let webError = null;
+  try {
+    page = await webPlaylist(playlistId);
+  } catch (e) {
+    webError = e;
   }
-  const capped = rows.slice(0, PLAYLIST_MAX);
-  const base = model.playlist({ ...info, ...info?.dirinfo, id });
+  // 公开歌单优先走网页版接口；网页版失败、返回空壳或条数不足时再走登录态 CGI。
+  const expected = Math.min(page?.total || 0, PLAYLIST_MAX);
+  if (!page || page.rows.length < expected) {
+    try {
+      const fallback = await cgiPlaylist(playlistId);
+      if (!page || fallback.rows.length > page.rows.length) page = fallback;
+    } catch (e) {
+      if (!page) throw webError?.code === 'signIn' ? webError : e;
+    }
+  }
+  if (!page) throw webError || fail('unavailable', 'QQ 音乐未返回这个歌单');
+  // 到上限就停，不再继续翻页：歌单可能上千首，全量给宿主会耗尽内存闪退。
+  const total = Number(page.total) || page.rows.length;
+  const capped = page.rows.slice(0, PLAYLIST_MAX);
+  const base = model.playlist({ ...page.info, id });
   const result = { ...base, tracks: capped.map(model.track), trackCount: total || capped.length, truncated: total > capped.length };
   cacheSet(cacheKey, result);
   return result;
@@ -276,19 +339,18 @@ async function songDetail(id) {
 }
 
 export async function stream({ id, quality = 'high' }) {
-  const choices = ['standard', 'high', 'lossless'];
-  // 设置里有 hires：QQ 音乐的 Hi-Res 就是 F000 flac，没有更高的档，
-  // 所以直接按 lossless 处理，不能再静默退回 320k。
-  const normalize = (value) => (value === 'hires' ? 'lossless' : value);
-  const setting = normalize(qualityOf('qq'));
-  quality = normalize(quality);
-  // 插件选择可以高于宿主默认的 high，不采用“音质上限”的限制方式。
-  quality = choices.includes(setting) ? setting : choices.includes(quality) ? quality : 'high';
+  const mode = qualityOf('qq');
+  const lossless = [['F000', '.flac', 'lossless', 1411200]];
+  const high = [['M800', '.mp3', 'high', 320000]];
+  const standard = [['M500', '.mp3', 'standard', 128000]];
+  const formats = mode === 'auto_best' ? [...lossless, ...high, ...standard]
+    : mode === 'lossless' ? [...lossless]
+    : mode === 'high' ? [...high]
+    : [...standard];
+  const autoMode = mode === 'auto_best';
+  const fixedTier = normalizeCoreQuality(qualityModeBand(mode));
   const song = await songDetail(id);
   const mid = resourceId(song.mid || id), media = song.file?.media_mid;
-  // 无损报 1411k：服务端不回码率，写 0 会让界面显示空码率（无损就是 16bit/44.1 的 1411kbps）
-  const formats = quality === 'lossless' ? [['F000', '.flac', 'lossless', 1411200], ['M800', '.mp3', 'high', 320000], ['M500', '.mp3', 'standard', 128000]]
-    : quality === 'standard' ? [['M500', '.mp3', 'standard', 128000]] : [['M800', '.mp3', 'high', 320000], ['M500', '.mp3', 'standard', 128000]];
   const names = formats.map(([prefix, ext]) => `${prefix}${media ? resourceId(media) : mid + mid}${ext}`);
   const data = await cgi('music.vkey.GetVkey', 'UrlGetVkey', { filename: names, guid: guid(), songmid: names.map(() => mid), songtype: names.map(() => song.type || 0), uin: session().uin || '0', loginflag: session().musickey ? 1 : 0, platform: '20', ctx: 0 });
   let unsupportedAddress = false;
@@ -307,6 +369,9 @@ export async function stream({ id, quality = 'high' }) {
       const official = url.hostname === 'aqqmusic.tc.qq.com' || url.hostname.endsWith('.qqmusic.qq.com') || url.hostname.endsWith('.qqmusic.tc.qq.com');
       if (url.protocol !== 'https:' || !official || url.username || url.password || (url.port && url.port !== '443')) continue;
       if (url.pathname.split('/').pop() !== names[pos]) continue;
+      if (detectTrialUrl(url.href)) continue;
+      const returnedTier = normalizeCoreQuality(formats[pos][2]);
+      if (!autoMode && qualityRank(returnedTier) < qualityRank(fixedTier)) continue;
       return { url: url.href, type: formats[pos][1].slice(1), quality: formats[pos][2], bitRate: formats[pos][3] };
     }
   }

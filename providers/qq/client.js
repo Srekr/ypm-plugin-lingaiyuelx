@@ -66,8 +66,8 @@ export async function cgi(module, method, param = {}, options = {}) {
   if (code !== 0 || !result || !Object.prototype.hasOwnProperty.call(result, 'data')) {
     if ([1000, 104400, 104401].includes(code)) fail('signIn', 'QQ音乐登录已失效，请重新登录');
     if ([20277, 20278, 20279, 20450, 104604].includes(code)) fail('signIn', 'QQ 音乐账号受限或设备数量已达上限，请在官方 App 检查后重试');
-    // 500003 具体含义不明（实测并发几十次也未必触发），如实显示服务端返回的码，不猜原因。
-    if (code === 500003) fail('failed', 'QQ 音乐暂时拒绝了这次请求（500003），请稍后重试');
+    // 500003 / 500020 是接口级的临时拒绝；是否重试由具体调用方决定，避免在通用层叠加重试。
+    if (code === 500003 || code === 500020) fail('failed', t('QQ 音乐暂时拒绝了这次请求（{code}），请稍后重试', { code }), true);
     // 10006 = 参数不合法。微信登录的 uin 是 19 位数字，转 Number 会丢精度导致这个错误。
     // 50026 = 凭据无效，通常是 token 已过期（有效期只有 300 秒）或已被兑换过。
     if (code === 10006) fail('failed', 'QQ音乐拒绝了登录参数（10006）：账号标识或扫码凭据格式不合法，请重新扫码');
@@ -81,7 +81,6 @@ export function credentialFrom(data) {
   const source = { ...(data?.data || {}), ...data };
   const id = [source.str_musicid, source.musicid, source.uin].find((x) => typeof x === 'string' && /^\d+$/.test(x) && x !== '0')
     || [source.musicid, source.uin].find((x) => Number.isSafeInteger(x) && x > 0);
-  console.log('__STEP1b credentialFrom: ' + JSON.stringify({ str_musicid: source.str_musicid, musicid: source.musicid, uin: source.uin, loginType: source.loginType, hasKey: Boolean(source.musickey), keyLen: source.musickey ? source.musickey.length : 0, encryptUin: source.encryptUin }));
   if (!id || typeof source.musickey !== 'string' || !source.musickey) fail('signIn', 'QQ音乐未签发正式登录凭据，请重新扫码');
   const result = { uin: String(id), musickey: source.musickey, loginType: source.loginType ?? 6 };
   for (const key of ['refresh_token', 'refresh_key', 'openid', 'access_token', 'unionid', 'str_musicid', 'expired_at', 'encryptUin']) {
@@ -126,5 +125,6 @@ export async function webGet(path, params = {}) {
   try { json = await response.json(); } catch (_) { fail('failed', 'QQ音乐返回了无法识别的响应，请稍后重试', true); }
   const code = Number(json.code ?? 0);
   if (code !== 0) fail('failed', t('QQ音乐请求失败（{code}）：{message}', { code, message: String(json.message || t('请稍后重试')).slice(0, 120) }));
-  return json.data;
+  // 网页版接口有的把结果放在 data 里（分类歌单），有的直接返回顶层字段（公开歌单详情）。
+  return json.data ?? json;
 }

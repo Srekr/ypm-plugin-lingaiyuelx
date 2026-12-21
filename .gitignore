@@ -1,6 +1,7 @@
 # 构建产物
 dist/
 *.zip
+RELEASE-*.md
 
 # 测试与临时
 test/

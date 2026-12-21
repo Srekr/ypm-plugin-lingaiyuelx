@@ -1,16 +1,17 @@
 {
-  "id": "multisource",
-  "name": "小林的音源扩展",
-  "version": "0.3.8-ypm.14",
-  "author": "Linmord",
+  "id": "multisource-plus",
+  "name": "小林音源增强版（含下载）",
+  "version": "1.0.1-ypm.1",
+  "author": "Linmord / Srekr",
   "repository": "https://github.com/Srekr/ypm-plugin-lingaiyuelx",
-  "minAppVersion": "3.0.0",
-  "description": "小林的音源扩展 · 引入多平台用户联网数据、歌曲评论与三方音源能力 · 控制台 127.0.0.1:47800",
+  "minAppVersion": "3.2.0",
+  "description": "小林音源增强版 · 上游 1.0.0 全功能 + 歌曲下载 · 控制台 127.0.0.1:47801",
   "main": "index.js",
   "icon": "icon.png",
   "playback": "stream",
   "permissions": {
     "network": [
+      "clientlog.music.163.com",
       "interfacepc.music.163.com",
       "music.163.com",
       "u.y.qq.com",
@@ -27,14 +28,18 @@
       "*"
     ],
     "process": [
-      "C:/Program Files/nodejs/node.exe",
       "node",
       "node.exe",
       "*node*",
+      "C:/Program Files/nodejs/node.exe",
+      "C:/Program Files (x86)/nodejs/node.exe",
       "/opt/homebrew/bin/node",
       "/usr/local/bin/node",
       "/usr/bin/node",
       "/snap/bin/node"
+    ],
+    "player": [
+      "state"
     ]
   },
   "navigation": [
@@ -57,20 +62,63 @@
       "key": "quality",
       "label": "音质",
       "type": "select",
-      "default": "hires",
+      "default": "auto_best",
       "options": [
-        { "value": "hires", "label": "最好音质（无损 / Hi-Res）" },
+        { "value": "auto_best", "label": "自动" },
         { "value": "lossless", "label": "无损" },
         { "value": "high", "label": "高音质 320k" },
         { "value": "standard", "label": "标准 128k" }
       ],
-      "help": "两个平台共用这一项，默认最好音质；控制台里读写的是同一个值。切换后对之后播放的歌曲立即生效，不用重载插件。"
+      "help": "两个平台共用。自动：官方同时请求 128k / 320k / 无损并采用最高可用结果；官方失败后按三档全通组（无损）→两档全通组（320k）→128k 顺序回落。无损（含 FLAC / Hi-Res）、高音质 320k、标准 128k 为固定档位，只请求对应档位的可用音源，全部不可用后结束回落。切换后对之后播放的歌曲立即生效，不用重载插件。"
+    },
+    {
+      "key": "activeProvider",
+      "label": "使用平台",
+      "type": "select",
+      "default": "netease",
+      "options": [
+        { "value": "netease", "label": "网易云" },
+        { "value": "qq", "label": "QQ音乐" }
+      ],
+      "help": "切换首页发现、音乐库与自动搜索使用的平台。切换后对之后的页面与搜索立即生效，已经打开的页面重新进入后更新。"
+    },
+    {
+      "key": "searchMode",
+      "label": "搜索设置",
+      "type": "select",
+      "default": "auto",
+      "options": [
+        { "value": "auto", "label": "自动" },
+        { "value": "alternate", "label": "交替排序" },
+        { "value": "netease", "label": "仅网易云" },
+        { "value": "qq", "label": "仅QQ音乐" }
+      ],
+      "help": "自动：只搜索「使用平台」选中的平台；交替排序：同时搜索网易云和 QQ 音乐，结果标明平台并交替排列；仅网易云或仅QQ音乐：只返回对应平台的搜索结果。"
+    },
+    {
+      "key": "sourceMode",
+      "label": "音源来源",
+      "type": "select",
+      "default": "manual",
+      "options": [
+        { "value": "auto", "label": "自动" },
+        { "value": "manual", "label": "手动" }
+      ],
+      "help": "手动（默认，即控制台的「指定」）：播放器只加载控制台选中的指定音源，并只尝试这个音源；自动：加载全部音源，按控制台「可用音源」的档位与排序回落。指定哪一路音源在控制台「接入方式」里选择；切换后对之后播放的歌曲立即生效，不用重载插件。"
     },
     {
       "key": "fallback",
       "label": "洛雪音源",
       "type": "boolean",
-      "help": "官方拿不到音频时，用导入的洛雪音源取址。账号、音源、音质在控制台 127.0.0.1:47800 管理。"
+      "default": true,
+      "help": "官方拿不到音频时，用导入的洛雪音源取址。账号、音源、音质在控制台 127.0.0.1:47801 管理。"
+    },
+    {
+      "key": "hideLyricTranslation",
+      "label": "隐藏歌词翻译",
+      "type": "boolean",
+      "default": false,
+      "help": "只显示原文歌词；当前歌曲需切换到其他歌曲再切回生效"
     }
   ]
 }

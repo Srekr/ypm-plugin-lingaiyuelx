@@ -3,366 +3,2206 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>多音源播放器 · 账号管理</title>
+<title>小林音源增强版（含下载） · 控制台</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23d97757'/%3E%3Cpath d='M32 15 14 24l18 9 18-9-18-9Zm-18 18 18 9 18-9M14 43l18 9 18-9' fill='none' stroke='white' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <style>
   :root {
-    --bg: #1a1a19; --card: #262624; --line: #3a3936; --text: #e8e6dc;
-    --dim: #9c9a92; --accent: #d97757; --ok: #7bb87b; --warn: #d9a957; --err: #d96b6b;
+    --bg: #171716;
+    --bg-soft: #1d1d1b;
+    --panel: #222220;
+    --panel-2: #282825;
+    --line: #393834;
+    --line-soft: #302f2c;
+    --text: #efede5;
+    --muted: #aaa69c;
+    --faint: #7f7b73;
+    --accent: #e08863;
+    --accent-strong: #f09b74;
+    --accent-soft: rgba(224, 136, 99, .12);
+    --ok: #83c58a;
+    --ok-soft: rgba(131, 197, 138, .12);
+    --warn: #e2b15c;
+    --warn-soft: rgba(226, 177, 92, .12);
+    --err: #e17c76;
+    --err-soft: rgba(225, 124, 118, .11);
+    --info: #7db7dc;
+    --info-soft: rgba(125, 183, 220, .12);
   }
-  * { box-sizing: border-box; margin: 0; padding: 0; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  html { scrollbar-color: #45443f transparent; }
   body {
-    background: var(--bg); color: var(--text); min-height: 100vh;
-    font: 14px/1.6 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
-    padding: 32px 20px;
+    min-height: 100vh;
+    background: #171716;
+    color: var(--text);
+    font: 13.5px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+    -webkit-font-smoothing: antialiased;
   }
-  .wrap { max-width: 720px; margin: 0 auto; }
-  h1 { font-size: 20px; font-weight: 600; margin-bottom: 4px; }
-  .sub { color: var(--dim); font-size: 13px; margin-bottom: 24px; }
-  .card {
-    background: var(--card); border: 1px solid var(--line);
-    border-radius: 12px; padding: 18px 20px; margin-bottom: 14px;
-  }
-  .row { display: flex; align-items: center; gap: 14px; }
-  .avatar {
-    width: 44px; height: 44px; border-radius: 50%; flex: none;
-    background: var(--line); display: flex; align-items: center; justify-content: center;
-    font-size: 18px; color: var(--dim); overflow: hidden;
-  }
-  .avatar img { width: 100%; height: 100%; object-fit: cover; }
+  [hidden] { display: none !important; }
+  button, input, select { font: inherit; }
+  button { cursor: pointer; }
+  button:disabled { cursor: not-allowed; opacity: .45; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .ico { width: 15px; height: 15px; flex: none; }
   .grow { flex: 1; min-width: 0; }
-  .name { font-weight: 500; }
-  .meta { color: var(--dim); font-size: 12.5px; margin-top: 2px; }
-  .badge {
-    display: inline-block; padding: 1px 8px; border-radius: 999px;
-    font-size: 11.5px; margin-left: 8px; vertical-align: 1px;
-  }
-  .badge.on { background: rgba(123,184,123,.16); color: var(--ok); }
-  .badge.off { background: rgba(156,154,146,.16); color: var(--dim); }
-  .badge.err { background: rgba(217,107,107,.16); color: var(--err); }
+  .muted { color: var(--muted); }
+  .wrap { width: 100%; max-width: 1080px; margin: 0 auto; padding: 16px 18px 30px; }
+
+  .topbar { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 12px; }
+  .brand { display: flex; align-items: center; gap: 9px; min-width: 0; }
+  .brand-mark { width: 32px; height: 32px; flex: none; display: grid; place-items: center; border-radius: 9px; background: var(--accent); color: #fff; }
+  .brand-mark .ico { width: 17px; height: 17px; }
+  .brand-text { min-width: 0; display: flex; align-items: baseline; gap: 9px; flex-wrap: wrap; }
+  .brand-text h1 { margin: 0; font-size: 17px; font-weight: 650; letter-spacing: -.015em; }
+  .brand-text span { color: var(--faint); font-size: 11.5px; white-space: nowrap; }
+  .top-tools { display: flex; align-items: center; gap: 7px; flex: none; }
+  .conn { display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 999px; color: var(--muted); font-size: 11px; }
+  .conn .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--faint); }
+  .conn.online { color: var(--ok); }
+  .conn.online .dot { background: var(--ok); }
+  .conn.offline { color: var(--err); }
+  .conn.offline .dot { background: var(--err); }
+
+  .tabs { display: flex; align-items: center; gap: 2px; margin-bottom: 14px; border-bottom: 1px solid var(--line-soft); overflow-x: auto; scrollbar-width: none; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tab { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; color: var(--muted); font-size: 13px; white-space: nowrap; }
+  .tab:hover { color: var(--text); }
+  .tab.active { color: var(--text); border-bottom-color: var(--accent); }
+  .tab-count { padding: 0 5px; border-radius: 999px; background: rgba(255, 255, 255, .07); color: var(--faint); font-size: 10.5px; line-height: 1.55; font-variant-numeric: tabular-nums; }
+  .page { display: none; }
+  .page.active { display: block; }
+
   button {
-    font: inherit; cursor: pointer; border-radius: 8px; padding: 7px 16px;
-    border: 1px solid var(--line); background: transparent; color: var(--text);
-    transition: background .15s, border-color .15s;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    padding: 6px 11px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: rgba(255, 255, 255, .025);
+    color: var(--text);
+    line-height: 1.3;
+    white-space: nowrap;
+    transition: background .14s, border-color .14s;
   }
-  button:hover:not(:disabled) { background: rgba(255,255,255,.06); border-color: var(--dim); }
-  button:disabled { opacity: .45; cursor: default; }
-  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-  button.primary:hover:not(:disabled) { background: #e38a6d; }
-  .qr { display: none; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); text-align: center; }
-  .qr.show { display: block; }
-  .qr img { width: 180px; height: 180px; background: #fff; border-radius: 8px; padding: 8px; }
-  .qr .tip { color: var(--dim); font-size: 12.5px; margin-top: 10px; }
-  .setting { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
-  .setting:last-child { border-bottom: none; }
-  .setting .label { flex: 1; }
-  .setting .help { color: var(--dim); font-size: 12px; margin-top: 2px; }
-  select, input[type=text] {
-    font: inherit; background: var(--bg); color: var(--text);
-    border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; min-width: 150px;
+  button:hover:not(:disabled) { background: rgba(255, 255, 255, .06); border-color: #53514b; }
+  button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid rgba(224, 136, 99, .7); outline-offset: 2px; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fffaf7; font-weight: 600; }
+  button.primary:hover:not(:disabled) { background: var(--accent-strong); border-color: var(--accent-strong); }
+  button.ghost { background: transparent; border-color: var(--line-soft); color: var(--muted); }
+  button.ghost:hover:not(:disabled) { color: var(--text); }
+  button.danger { background: var(--err-soft); border-color: rgba(225, 124, 118, .25); color: var(--err); }
+  button.sm { padding: 4px 8px; border-radius: 7px; font-size: 11.5px; }
+  button.icon { padding: 4px 6px; }
+  button.icon .ico { width: 13px; height: 13px; }
+  .btn-row, .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+
+  input[type=text], input[type=password], input[type=search], select {
+    min-width: 0;
+    height: 34px;
+    padding: 6px 9px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    outline: none;
+    background: var(--bg-soft);
+    color: var(--text);
   }
-  .drag { color: var(--dim); font-size: 14px; cursor: grab; letter-spacing: -2px; }
-  .btn-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
-  .btn-row button { white-space: nowrap; flex: none; }
-  .card .row { flex-wrap: nowrap; }
-  .card .row .grow { min-width: 0; }
-  .card .row .name, .card .row .meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .cf-title { font-weight: 500; margin-bottom: 12px; }
-  .cf-row { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
-  .cf-row label { width: 72px; flex: none; color: var(--dim); font-size: 13px; text-align: left; }
-  .cf-row input { flex: 1; font: inherit; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; }
-  .cf-hint { color: var(--dim); font-size: 12px; line-height: 1.7; text-align: left; margin: 6px 0 12px; }
-  .cf-actions { display: flex; gap: 8px; justify-content: flex-end; }
-  .acc-list { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
-  .acc-title { color: var(--dim); font-size: 12px; margin-bottom: 8px; }
-  .acc { display: flex; align-items: center; gap: 10px; padding: 7px 0; }
-  .acc .avatar.sm { width: 30px; height: 30px; font-size: 13px; }
-  .acc button { padding: 4px 12px; font-size: 12.5px; }
-  .hint { color: var(--dim); font-size: 12.5px; line-height: 1.7; margin-top: 6px; }
-  .hint code { background: rgba(255,255,255,.06); padding: 1px 5px; border-radius: 4px; }
-  .err { color: var(--err); font-size: 12.5px; margin-top: 6px; }
-  .page-footer {
-    text-align: center; color: var(--dim); font-size: 12.5px;
-    padding: 24px 0 8px; display: flex; align-items: center; justify-content: center; gap: 8px;
-  }
-  .page-footer .sep { opacity: .4; }
-  .page-footer a { color: var(--accent); text-decoration: none; }
-  .page-footer a:hover { text-decoration: underline; }
-  /* 首屏加载占位：避免白屏，让用户知道在等什么 */
-  .loading { display: flex; align-items: center; gap: 12px; padding: 28px 4px; color: var(--dim); }
-  .spinner {
-    width: 18px; height: 18px; border-radius: 50%;
-    border: 2px solid rgba(255,255,255,.15); border-top-color: var(--accent);
-    animation: spin .7s linear infinite; flex: none;
-  }
+  input::placeholder { color: var(--faint); }
+  input:focus, select:focus { border-color: rgba(224, 136, 99, .68); box-shadow: 0 0 0 2px rgba(224, 136, 99, .1); }
+  input[type=file] { color: var(--muted); font-size: 11.5px; }
+
+  .panel { margin-bottom: 12px; padding: 14px 16px; border: 1px solid var(--line-soft); border-radius: 11px; background: var(--panel); }
+  .panel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+  .panel-head h2 { margin: 0; font-size: 14.5px; font-weight: 620; }
+  .panel-head p { margin: 2px 0 0; color: var(--muted); font-size: 11.5px; }
+  .title-wrap { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
+  .section-title { margin: 0 2px 9px; }
+  .section-title h2 { margin: 0; font-size: 14.5px; font-weight: 620; }
+  .section-title p { margin: 2px 0 0; color: var(--muted); font-size: 11.5px; }
+  .hint { margin: 6px 0 0; color: var(--muted); font-size: 11.5px; }
+  .meta { color: var(--muted); font-size: 11.5px; line-height: 1.55; }
+  code { padding: 1px 4px; border-radius: 4px; background: rgba(255, 255, 255, .06); font-family: ui-monospace, Consolas, monospace; font-size: 11px; }
+  .tag { display: inline-flex; padding: 0 5px; border-radius: 4px; background: var(--accent-soft); color: var(--accent-strong); font-size: 10px; line-height: 1.65; white-space: nowrap; }
+  .badge { display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 999px; font-size: 10.5px; line-height: 1.55; white-space: nowrap; font-weight: 500; }
+  .badge.on { background: var(--ok-soft); color: var(--ok); }
+  .badge.off { background: rgba(255, 255, 255, .06); color: var(--muted); }
+  .badge.warn { background: var(--warn-soft); color: var(--warn); }
+  .badge.err { background: var(--err-soft); color: var(--err); }
+  .badge.info { background: var(--info-soft); color: var(--info); }
+  .empty { padding: 18px 12px; border: 1px dashed var(--line); border-radius: 9px; color: var(--muted); font-size: 12px; text-align: center; }
+  .loading { display: flex; align-items: center; gap: 9px; padding: 6px 0; color: var(--muted); font-size: 12px; }
+  .spinner { width: 15px; height: 15px; flex: none; border: 2px solid rgba(255, 255, 255, .14); border-top-color: var(--accent); border-radius: 50%; animation: spin .7s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
-  .load-error {
-    background: var(--card); border: 1px solid var(--err); border-radius: 12px;
-    padding: 18px 20px; margin: 12px 0;
-  }
-  .load-error strong { color: var(--err); }
-  .load-error .hint { margin-top: 8px; }
-  .toast {
-    position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%) translateY(12px);
-    background: var(--card); border: 1px solid var(--line); border-radius: 10px;
-    padding: 10px 18px; opacity: 0; pointer-events: none; transition: all .22s;
-  }
+  .alert { margin-bottom: 12px; padding: 12px 14px; border: 1px solid rgba(225, 124, 118, .35); border-radius: 10px; background: var(--err-soft); }
+  .alert strong { display: flex; align-items: center; gap: 6px; color: var(--err); }
+  .alert .hint { color: #d8aaa5; }
+
+  .sub-stats { display: flex; align-items: center; flex-wrap: wrap; gap: 7px 12px; }
+  .stat { display: inline-flex; align-items: baseline; gap: 3px; color: var(--muted); font-size: 11.5px; white-space: nowrap; }
+  .stat b { font-size: 13px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .stat.ok b { color: var(--ok); }
+  .stat.warn b { color: var(--warn); }
+  .stat.err b { color: var(--err); }
+  .sub-meta { margin-left: auto; color: var(--faint); font-size: 11px; }
+  .sub-note { margin-top: 8px; color: var(--muted); font-size: 11.5px; }
+  .sub-note summary { cursor: pointer; color: var(--faint); }
+  .sub-note p { margin: 4px 0 0; line-height: 1.65; }
+  .progress-line { margin-top: 8px; color: var(--accent-strong); font-size: 11.5px; }
+  .bar { height: 4px; margin-top: 6px; overflow: hidden; border-radius: 999px; background: rgba(255, 255, 255, .07); }
+  .bar > span { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width .25s; }
+  .inline-msg { margin-top: 6px; color: var(--muted); font-size: 11.5px; }
+  .inline-msg.err { color: var(--err); }
+
+  .toolbar { display: flex; align-items: center; gap: 7px; margin-bottom: 9px; }
+  .search-field { position: relative; flex: 1; max-width: 360px; min-width: 0; }
+  .search-field .ico { position: absolute; left: 9px; top: 50%; transform: translateY(-50%); color: var(--faint); pointer-events: none; }
+  .search-field input { width: 100%; padding-left: 29px; }
+  #lx-filter-state { width: 132px; flex: none; }
+  .source-list { display: flex; flex-direction: column; gap: 7px; }
+  .source-row { padding: 9px 11px; border: 1px solid var(--line-soft); border-radius: 9px; background: var(--panel-2); }
+  .source-row:hover { border-color: #48463f; }
+  .source-row.dragging { opacity: .45; }
+  .source-main { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 5px; }
+  .source-rank { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+  .source-rank b { color: var(--faint); font-size: 10px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .drag { display: grid; place-items: center; color: var(--faint); cursor: grab; }
+  .drag .ico { width: 16px; height: 16px; }
+  .source-title-line { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; min-width: 0; }
+  .source-title-line strong { font-size: 13px; font-weight: 620; }
+  .source-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-left: auto; }
+  .source-actions button { padding: 3px 6px; font-size: 11px; }
+  .source-meta { margin-top: 2px; color: var(--muted); font-size: 11px; }
+  .cap-lines { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+  .cap-row { display: grid; grid-template-columns: 24px minmax(0, 1fr); align-items: center; gap: 5px; }
+  .cap-platform { color: var(--faint); font-size: 10px; font-family: ui-monospace, Consolas, monospace; }
+  .cap-items { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; min-width: 0; }
+  .cap-item { min-width: 0; display: flex; flex-direction: column; gap: 1px; padding: 4px 6px; border: 1px solid var(--line-soft); border-radius: 6px; background: rgba(255, 255, 255, .018); line-height: 1.3; }
+  .cap-item b { font-size: 10px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+  .cap-item small { overflow: hidden; color: var(--faint); font-size: 9.5px; text-overflow: ellipsis; white-space: nowrap; }
+  .cap-item.ok { border-color: rgba(131, 197, 138, .18); background: rgba(131, 197, 138, .055); }
+  .cap-item.ok b, .cap-item.ok small { color: var(--ok); }
+  .cap-item.warn { border-color: rgba(226, 177, 92, .18); background: rgba(226, 177, 92, .05); }
+  .cap-item.warn b, .cap-item.warn small { color: var(--warn); }
+  .cap-item.err { border-color: rgba(225, 124, 118, .15); background: rgba(225, 124, 118, .04); }
+  .cap-item.err b, .cap-item.err small { color: var(--err); }
+  .cap-none { color: var(--faint); font-size: 10.5px; }
+  .cap-legacy { grid-column: 1 / -1; }
+  button.cap-detail-item { align-items: center; justify-content: center; padding: 4px 6px; border-style: dashed; background: transparent; color: var(--muted); text-align: center; }
+  button.cap-detail-item:hover { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
+  .merged-note { margin-top: 6px; padding: 6px 8px; border: 1px dashed var(--line); border-radius: 7px; color: var(--muted); font-size: 11px; }
+  .diag { margin-top: 6px; font-size: 11px; }
+  .diag summary { cursor: pointer; color: var(--warn); line-height: 1.5; overflow-wrap: anywhere; }
+  .diag-err summary { color: var(--err); }
+  .diag-body { padding-top: 3px; color: var(--muted); line-height: 1.65; overflow-wrap: anywhere; }
+  .route-box { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .route-platform { min-width: 0; padding: 9px 10px; border: 1px solid var(--line-soft); border-radius: 9px; background: var(--panel-2); }
+  .route-platform h3 { margin: 0 0 6px; color: var(--text); font-size: 12px; font-weight: 650; }
+  .route-line { display: flex; align-items: flex-start; gap: 8px; padding: 5px 0; border-top: 1px solid var(--line-soft); }
+  .route-line:first-of-type { border-top: 0; }
+  .route-q { flex: none; width: 42px; padding-top: 2px; color: var(--faint); font-size: 10.5px; font-weight: 650; }
+  .route-pills { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+  .route-pill { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 2px 6px; border: 1px solid rgba(131, 197, 138, .2); border-radius: 6px; background: rgba(131, 197, 138, .06); color: var(--text); font-size: 10.5px; line-height: 1.45; }
+  .route-pill.near { border-color: rgba(226, 177, 92, .24); background: rgba(226, 177, 92, .07); }
+  .route-pill b { flex: none; color: var(--ok); font-size: 10px; font-variant-numeric: tabular-nums; }
+  .route-pill.near b { color: var(--warn); }
+  .route-pill em { flex: none; color: var(--faint); font-style: normal; font-size: 9.5px; font-variant-numeric: tabular-nums; }
+
+  .import-panel { display: none; margin-top: 10px; padding: 11px; border: 1px solid var(--line-soft); border-radius: 9px; background: var(--bg-soft); }
+  .import-panel.show { display: block; }
+  .import-grid { display: grid; grid-template-columns: .8fr 1.3fr 1fr; gap: 8px; }
+  .custom-grid { grid-template-columns: 1.4fr .55fr .9fr .8fr; }
+  .import-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .import-field span { color: var(--muted); font-size: 11px; }
+  .import-field input { width: 100%; }
+  .import-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 9px; }
+  .import-foot .hint { margin: 0; }
+  .repo-status { display: flex; align-items: center; gap: 7px; margin-top: 4px; color: var(--faint); font-size: 11px; }
+  .repo-status-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .repo-status button { flex: none; padding: 1px 6px; font-size: 10px; }
+  .repo-status.err .repo-status-text { color: var(--err); }
+
+  #providers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; margin-bottom: 12px; }
+  .card { padding: 14px 16px; border: 1px solid var(--line-soft); border-radius: 11px; background: var(--panel); }
+  .provider-card { min-width: 0; }
+  .row { display: flex; align-items: flex-start; gap: 10px; }
+  .avatar { width: 38px; height: 38px; flex: none; display: grid; place-items: center; overflow: hidden; border-radius: 50%; background: var(--panel-2); color: var(--accent-strong); font-size: 15px; font-weight: 650; }
+  .avatar img { width: 100%; height: 100%; object-fit: cover; }
+  .avatar.sm { width: 28px; height: 28px; font-size: 12px; }
+  .name { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; font-weight: 560; }
+  .provider-card .btn-row { margin-top: 10px; }
+  .qr { display: none; margin-top: 11px; padding-top: 11px; border-top: 1px solid var(--line-soft); text-align: center; }
+  .qr.show { display: block; }
+  .qr img { width: 164px; height: 164px; padding: 7px; border-radius: 8px; background: #fff; }
+  .qr .tip { margin-top: 6px; color: var(--muted); font-size: 11.5px; }
+  .cf-title { margin-bottom: 9px; font-weight: 600; text-align: left; }
+  .cf-row { display: flex; align-items: center; gap: 8px; margin-bottom: 7px; }
+  .cf-row label { width: 62px; flex: none; color: var(--muted); font-size: 11.5px; text-align: left; }
+  .cf-row input { flex: 1; width: 100%; }
+  .cf-hint { margin: 6px 0 0; color: var(--faint); font-size: 11px; line-height: 1.6; text-align: left; }
+  .cf-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 9px; }
+  .acc-list { margin-top: 11px; padding-top: 10px; border-top: 1px solid var(--line-soft); }
+  .acc-title { display: flex; align-items: center; gap: 7px; margin-bottom: 5px; color: var(--muted); font-size: 11px; }
+  .acc-title button { margin-left: auto; }
+  .acc { display: flex; align-items: center; gap: 7px; padding: 5px 0; }
+  .acc button { padding: 3px 7px; font-size: 11px; }
+  .acc .meta { font-size: 10.5px; overflow-wrap: anywhere; }
+
+  .settings-panel { margin-top: 0; }
+  .setting { display: flex; align-items: center; gap: 14px; padding: 9px 0; border-bottom: 1px solid var(--line-soft); }
+  .setting:last-child { border-bottom: 0; }
+  .setting .label { flex: 1; min-width: 0; font-size: 12.5px; }
+  .setting .help { margin-top: 1px; color: var(--muted); font-size: 11px; line-height: 1.55; }
+  .setting select { width: 230px; max-width: 42%; flex: none; }
+  .connect-row { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 10px 14px; }
+  .connect-row .field { display: flex; flex: 1 1 240px; flex-direction: column; gap: 4px; min-width: 0; }
+  .connect-row .field.mode-field { flex: 0 1 180px; }
+  .connect-row .field > span { color: var(--muted); font-size: 11px; }
+  .connect-row select { width: 100%; }
+  .source-picker { position: relative; width: 100%; }
+  .source-picker-trigger { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 50px; padding: 7px 11px; border-color: var(--line); border-radius: 9px; background: var(--panel-2); text-align: left; }
+  .source-picker-trigger:hover { background: var(--panel-2); border-color: #55534d; }
+  .source-picker.open .source-picker-trigger { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+  .source-picker-trigger:disabled { opacity: .55; }
+  .spt-main { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .spt-main strong { overflow: hidden; color: var(--text); font-size: 12.5px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+  .spt-main small { color: var(--muted); font-size: 10.5px; }
+  .spt-side { flex: none; display: inline-flex; align-items: center; gap: 8px; }
+  .spt-arrow { color: var(--faint); font-size: 12px; transition: transform .16s; }
+  .source-picker.open .spt-arrow { transform: rotate(180deg); color: var(--accent-strong); }
+  .source-picker-menu { position: absolute; z-index: 130; left: 0; right: 0; bottom: calc(100% + 7px); display: flex; flex-direction: column; max-height: min(54vh, 410px); overflow: hidden; border: 1px solid #4a4842; border-radius: 12px; background: #242421; box-shadow: 0 16px 44px rgba(0, 0, 0, .48); }
+  .source-picker-search { display: flex; align-items: center; gap: 7px; padding: 8px 10px; border-bottom: 1px solid var(--line-soft); background: var(--panel-2); color: var(--faint); }
+  .source-picker-search .ico { width: 14px; height: 14px; }
+  .source-picker-search input { width: 100%; height: 31px; padding: 4px 8px; border-radius: 7px; background: rgba(0, 0, 0, .18); }
+  .source-picker-list { display: flex; flex-direction: column; gap: 4px; padding: 6px; overflow: auto; }
+  button.source-opt { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 48px; padding: 7px 9px; border: 1px solid transparent; border-radius: 8px; background: transparent; text-align: left; }
+  button.source-opt:hover { border-color: var(--line-soft); background: rgba(255, 255, 255, .045); }
+  button.source-opt.selected { border-color: rgba(224, 136, 99, .34); background: var(--accent-soft); }
+  .so-main { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .so-title { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; min-width: 0; }
+  .so-title strong { overflow: hidden; color: var(--text); font-size: 12px; font-weight: 620; text-overflow: ellipsis; white-space: nowrap; }
+  .so-sub { color: var(--faint); font-size: 10.5px; }
+  .so-side { flex: none; display: inline-flex; align-items: center; gap: 7px; }
+  .so-side .badge { font-size: 10px; }
+  .so-score { display: inline-flex; align-items: baseline; justify-content: flex-end; gap: 2px; min-width: 64px; font-variant-numeric: tabular-nums; }
+  .so-score b { color: var(--accent-strong); font-size: 14px; font-weight: 700; }
+  .so-score small { color: var(--faint); font-size: 9.5px; }
+  .so-score.none b { color: var(--faint); font-size: 11px; font-weight: 500; }
+  .so-check { width: 15px; color: var(--accent-strong); font-size: 12px; font-weight: 750; text-align: center; }
+  .source-picker-empty { padding: 18px 10px; color: var(--faint); font-size: 11.5px; text-align: center; }
+  .source-picker-empty[hidden] { display: none !important; }
+  .settings-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; margin-top: 11px; padding-top: 11px; border-top: 1px solid var(--line-soft); }
+  .sys-details { margin-top: 9px; font-size: 11.5px; }
+  .sys-details summary { cursor: pointer; color: var(--faint); }
+  .sys-info { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; margin: 8px 0 0; }
+  .sys-info dt { color: var(--faint); }
+  .sys-info dd { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
+
+  .form-block { padding: 11px 0; border-top: 1px solid var(--line-soft); }
+  .form-block:first-of-type { padding-top: 0; border-top: 0; }
+  .form-row { display: flex; align-items: flex-end; gap: 10px; }
+  .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .field > label { color: var(--muted); font-size: 11px; }
+  .input-row { display: flex; gap: 6px; }
+  .input-row input { flex: 1; }
+  .seg { display: inline-flex; height: 34px; padding: 2px; border: 1px solid var(--line-soft); border-radius: 8px; background: var(--bg-soft); }
+  .seg button { padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: 11.5px; white-space: nowrap; }
+  .seg button.active { background: var(--panel-2); color: var(--text); }
+  .samples-row { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
+  .samples-row > span { color: var(--faint); font-size: 10.5px; }
+  .samples { display: flex; flex-wrap: wrap; gap: 4px; }
+  .sample-btn { padding: 3px 7px; border-radius: 6px; background: rgba(255, 255, 255, .035); color: var(--muted); font-size: 10.5px; }
+  .sample-btn span { color: var(--faint); }
+  .sample-btn.active { border-color: rgba(224, 136, 99, .38); background: var(--accent-soft); color: var(--accent-strong); }
+  .track-list { display: flex; flex-direction: column; gap: 4px; max-height: 220px; margin-top: 8px; overflow: auto; padding-right: 2px; }
+  .track-list:empty { display: none; }
+  .track-item { width: 100%; justify-content: flex-start; gap: 8px; padding: 6px 8px; border-color: var(--line-soft); background: rgba(255, 255, 255, .018); text-align: left; white-space: normal; }
+  .track-item:hover:not(:disabled) { border-color: rgba(224, 136, 99, .3); background: rgba(224, 136, 99, .05); }
+  .track-ico { width: 25px; height: 25px; flex: none; display: grid; place-items: center; border-radius: 6px; background: var(--panel-2); color: var(--accent-strong); }
+  .track-ico .ico { width: 13px; height: 13px; }
+  .track-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .track-title { overflow: hidden; color: var(--text); font-size: 12px; font-weight: 550; text-overflow: ellipsis; white-space: nowrap; }
+  .track-meta { overflow: hidden; color: var(--muted); font-size: 10.5px; text-overflow: ellipsis; white-space: nowrap; }
+  .track-dur { flex: none; color: var(--faint); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+  .search-message { padding: 10px 6px; color: var(--muted); font-size: 11.5px; text-align: center; }
+  .search-message.error { color: var(--err); }
+  .selected-wrap { margin-top: 8px; }
+  .selected-wrap:empty { display: none; }
+  .selected-empty { padding: 9px 11px; border: 1px dashed var(--line); border-radius: 8px; color: var(--faint); font-size: 11.5px; }
+  .selected-track { display: flex; align-items: center; gap: 9px; padding: 8px 10px; border: 1px solid rgba(224, 136, 99, .28); border-radius: 8px; background: var(--accent-soft); }
+  .selected-cover { width: 31px; height: 31px; flex: none; display: grid; place-items: center; border-radius: 7px; background: var(--accent); color: #fff; }
+  .selected-cover .ico { width: 16px; height: 16px; }
+  .selected-title { overflow: hidden; font-size: 12.5px; font-weight: 620; text-overflow: ellipsis; white-space: nowrap; }
+  .selected-meta { margin-top: 1px; color: var(--muted); font-size: 10.5px; overflow-wrap: anywhere; }
+  .options-block { display: flex; flex-direction: column; gap: 9px; }
+  .option-line { display: grid; grid-template-columns: 78px minmax(0, 1fr); gap: 9px; align-items: start; }
+  .option-label { padding-top: 5px; color: var(--muted); font-size: 11.5px; }
+  .inline-checks { display: flex; flex-wrap: wrap; gap: 5px; }
+  .check-chip { display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px; border: 1px solid var(--line-soft); border-radius: 7px; background: rgba(255, 255, 255, .018); color: var(--muted); cursor: pointer; font-size: 11.5px; line-height: 1.35; }
+  .check-chip input { width: 13px; height: 13px; margin: 0; accent-color: var(--accent); flex: none; }
+  .check-chip:has(input:checked) { border-color: rgba(224, 136, 99, .4); background: var(--accent-soft); color: var(--text); }
+  .check-text { display: flex; flex-direction: column; min-width: 0; }
+  .check-name { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; color: var(--text); font-size: 11.5px; }
+  .check-text small { overflow: hidden; color: var(--faint); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+  .quality-checks .check-chip { padding: 5px 10px; }
+  .source-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 5px; }
+  .source-checks .check-chip { min-width: 0; align-items: flex-start; padding: 5px 7px; }
+  .source-checks .check-chip input { margin-top: 1px; }
+  .mini-actions { display: flex; gap: 4px; margin-top: 5px; }
+  .mini-actions button { padding: 2px 6px; font-size: 10.5px; }
+  .run-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 11px; border-top: 1px solid var(--line-soft); }
+  .estimate { color: var(--muted); font-size: 11.5px; line-height: 1.55; }
+  .run-actions { display: flex; align-items: center; gap: 6px; flex: none; }
+
+  .small-head { margin-bottom: 8px; }
+  .progress-box { padding: 9px 11px; border: 1px solid rgba(224, 136, 99, .22); border-radius: 9px; background: rgba(224, 136, 99, .055); }
+  .progress-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; flex-wrap: wrap; }
+  .progress-title { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; min-width: 0; font-size: 12px; font-weight: 560; }
+  .progress-meta { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 10.5px; flex: none; }
+  .progress-track { height: 4px; overflow: hidden; border-radius: 999px; background: rgba(255, 255, 255, .08); }
+  .progress-track span { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width .25s; }
+  .progress-foot { display: flex; justify-content: space-between; gap: 10px; margin-top: 5px; color: var(--muted); font-size: 10.5px; }
+  .eval-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin-top: 8px; }
+  .best-line { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 5px; font-size: 11.5px; }
+  .best-line strong { font-size: 12.5px; }
+  .best-line span { color: var(--muted); }
+  .tier { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; font-size: 11px; font-weight: 750; background: var(--panel-2); color: var(--muted); }
+  .tier-S { background: var(--accent-soft); color: var(--accent-strong); }
+  .tier-A { background: var(--ok-soft); color: var(--ok); }
+  .tier-B { background: var(--info-soft); color: var(--info); }
+  .tier-C, .tier-D { background: var(--warn-soft); color: var(--warn); }
+  .summary-nums { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; color: var(--muted); font-size: 10.5px; }
+  .summary-nums b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .eval-results { display: flex; flex-direction: column; gap: 7px; margin-top: 9px; }
+  .result-row { padding: 9px 11px; border: 1px solid var(--line-soft); border-radius: 9px; background: var(--panel-2); }
+  .result-head { display: flex; align-items: center; gap: 8px; }
+  .result-head .grow { min-width: 0; }
+  .result-rank { width: 21px; height: 21px; flex: none; display: grid; place-items: center; border-radius: 6px; background: rgba(255, 255, 255, .06); color: var(--muted); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+  .result-title { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; font-size: 12.5px; font-weight: 620; }
+  .result-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; margin-top: 1px; color: var(--muted); font-size: 10.5px; }
+  .result-score { flex: none; display: inline-flex; align-items: baseline; gap: 4px; min-width: 48px; justify-content: flex-end; font-variant-numeric: tabular-nums; }
+  .result-score b { font-size: 16px; line-height: 1; font-weight: 700; }
+  .result-score span { font-size: 10px; font-weight: 700; color: var(--muted); }
+  .result-score.tier-S b, .result-score.tier-S span { color: var(--accent-strong); }
+  .result-score.tier-A b, .result-score.tier-A span { color: var(--ok); }
+  .result-score.tier-B b, .result-score.tier-B span { color: var(--info); }
+  .result-score.tier-C b, .result-score.tier-C span, .result-score.tier-D b, .result-score.tier-D span { color: var(--warn); }
+  .result-cells { display: grid; grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr)); gap: 5px; margin-top: 7px; }
+  .result-cell { min-width: 0; padding: 6px 7px; border: 1px solid var(--line-soft); border-radius: 7px; background: rgba(0, 0, 0, .13); }
+  .rc-top { display: flex; align-items: center; gap: 4px; min-width: 0; }
+  .rc-top b { color: var(--muted); font-size: 10.5px; font-weight: 600; }
+  .rc-mark { font-size: 11px; font-weight: 750; color: var(--faint); }
+  .rc-main { overflow: hidden; font-size: 11px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+  .rc-detail { margin-top: 2px; overflow: hidden; color: var(--muted); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+  .rc-foot { display: flex; align-items: center; gap: 4px; min-width: 0; margin-top: 3px; color: var(--faint); font-size: 9.5px; }
+  .rc-foot-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  button.rc-detail-btn { flex: none; padding: 1px 5px; border-color: var(--line-soft); border-radius: 6px; color: var(--muted); font-size: 9px; line-height: 1.45; }
+  .result-cell.ok { border-color: rgba(131, 197, 138, .18); background: rgba(131, 197, 138, .055); }
+  .result-cell.ok .rc-mark, .result-cell.ok .rc-main { color: var(--ok); }
+  .result-cell.warn { border-color: rgba(226, 177, 92, .2); background: rgba(226, 177, 92, .05); }
+  .result-cell.warn .rc-mark, .result-cell.warn .rc-main { color: var(--warn); }
+  .result-cell.err { border-color: rgba(225, 124, 118, .17); background: rgba(225, 124, 118, .04); }
+  .result-cell.err .rc-mark, .result-cell.err .rc-main { color: var(--err); }
+  .result-cell.pending { border-style: dashed; }
+
+  .modal-mask { position: fixed; inset: 0; z-index: 150; display: grid; place-items: center; padding: 16px; background: rgba(0, 0, 0, .58); }
+  .modal-card { display: flex; flex-direction: column; width: min(780px, 100%); max-height: min(84vh, 760px); overflow: hidden; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); box-shadow: 0 18px 60px rgba(0, 0, 0, .45); }
+  .modal-head { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--line-soft); }
+  .modal-head b { display: block; font-size: 13px; }
+  .modal-head .meta { margin-top: 3px; color: var(--muted); font-size: 10.5px; overflow-wrap: anywhere; }
+  .modal-head .actions { display: flex; gap: 6px; flex: none; }
+  .modal-body { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px 15px; overflow: auto; }
+  .detail-row { min-width: 0; }
+  .detail-label { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; color: var(--muted); font-size: 11px; }
+  .detail-label button { padding: 1px 7px; font-size: 10px; }
+  .detail-url, .detail-pre { margin: 0; padding: 8px 9px; border: 1px solid var(--line-soft); border-radius: 8px; background: rgba(0, 0, 0, .2); color: var(--text); font: 11px/1.55 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+  .detail-pre { max-height: 270px; overflow: auto; }
+  .detail-note, .detail-empty { color: var(--faint); font-size: 10.5px; }
+  .detail-section { display: flex; flex-direction: column; gap: 9px; padding: 10px; border: 1px solid var(--line-soft); border-radius: 9px; background: rgba(0, 0, 0, .12); }
+  .detail-section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .detail-section-head b { font-size: 12px; }
+  .detail-section-head span { color: var(--muted); font-size: 10.5px; }
+  .diag-card { width: min(920px, 100%); max-height: min(88vh, 840px); }
+  .diag-text { margin: 0; padding: 12px 14px; overflow: auto; border: 1px solid var(--line-soft); border-radius: 10px; background: #191917; color: var(--text); font: 11.5px/1.62 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+  .diag-empty { display: grid; place-items: center; min-height: 150px; color: var(--muted); font-size: 12px; text-align: center; }
+
+  .footer { padding: 12px 0 2px; color: var(--faint); font-size: 11px; text-align: center; }
+  .toast { position: fixed; left: 50%; bottom: 22px; z-index: 200; max-width: min(540px, calc(100vw - 28px)); padding: 8px 13px; border: 1px solid #4a4841; border-radius: 9px; background: #2c2b27; color: var(--text); font-size: 12px; box-shadow: 0 10px 28px rgba(0, 0, 0, .35); opacity: 0; pointer-events: none; transform: translateX(-50%) translateY(8px); transition: opacity .18s, transform .18s; overflow-wrap: anywhere; }
   .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  @media (max-width: 760px) {
+    .wrap { padding: 12px 11px 24px; }
+    .panel { padding: 12px; }
+    #providers { grid-template-columns: 1fr; }
+    .import-grid { grid-template-columns: 1fr; }
+    .custom-grid { grid-template-columns: 1fr; }
+    .source-picker-menu { max-height: min(60vh, 420px); }
+    .so-score { min-width: 52px; }
+    .route-box { grid-template-columns: 1fr; }
+    .result-cells { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .sub-meta { margin-left: 0; width: 100%; }
+  }
+  @media (max-width: 620px) {
+    .brand-text span { display: none; }
+    .top-tools .conn { display: none; }
+    .panel-head { flex-wrap: wrap; }
+    .panel-head .actions { width: 100%; }
+    .toolbar { flex-wrap: wrap; }
+    .search-field { max-width: none; flex-basis: 100%; }
+    #lx-filter-state { flex: 1; width: auto; }
+    .source-title-line { align-items: flex-start; }
+    .source-actions { margin-left: 0; width: 100%; }
+    .cap-items { gap: 3px; }
+    .cap-item { padding: 4px 4px; }
+    .cap-item b { font-size: 9.5px; }
+    .cap-item small { font-size: 9px; }
+    .form-row { align-items: stretch; flex-direction: column; }
+    .input-row { flex-direction: column; }
+    .input-row button { width: 100%; }
+    .option-line { grid-template-columns: 1fr; gap: 4px; }
+    .option-label { padding-top: 0; }
+    .source-checks { grid-template-columns: 1fr; }
+    .run-bar { align-items: stretch; flex-direction: column; }
+    .run-actions { justify-content: flex-end; }
+    .setting { align-items: flex-start; flex-direction: column; gap: 6px; }
+    .setting select { width: 100%; max-width: none; }
+    .connect-row .field, .connect-row .field.mode-field { flex-basis: 100%; }
+    .cf-row { align-items: flex-start; flex-direction: column; gap: 4px; }
+    .cf-row label { width: auto; }
+    .import-foot { align-items: flex-start; flex-direction: column; }
+    .summary-nums { gap: 7px; }
+  }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <h1>小林的音源扩展 · 账号管理</h1>
-  <p class="sub">YesPlayMusic 只有一个账号槽位，两个音源的登录在这里分开管理。改完回到播放器刷新即可。</p>
-
-  <div id="providers">
-    <div class="loading"><div class="spinner"></div><span>正在读取账号…</span></div>
-  </div>
-
-  <div id="luoxue"></div>
-
-  <div class="card">
-    <div class="row" style="margin-bottom:6px"><strong>音乐下载</strong></div>
-    <p class="hint">在播放器里右键歌曲 →「下载歌曲」即可加入队列。下载固定使用最高音质。进度每 2 秒自动刷新。</p>
-    <div class="cf-row" style="margin-bottom:8px">
-      <label style="flex:none">保存目录</label>
-      <input type="text" id="download-dir" placeholder="例如 D:\music，留空恢复默认" autocomplete="off" style="flex:1">
-      <button id="btn-save-download-dir">保存</button>
-      <button id="btn-reset-download-dir">恢复默认</button>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 3 7.5 12 12l9-4.5L12 3Z"/><path d="m3 12 9 4.5 9-4.5"/><path d="m3 16.5 9 4.5 9-4.5"/></svg>
+      </span>
+      <div class="brand-text"><h1>小林音源增强版（含下载）</h1><span>本地控制台 · <span id="plugin-version">v—</span></span></div>
     </div>
-    <p class="hint" id="download-dir-hint" style="margin:0 0 8px"></p>
-    <div id="download-list"></div>
-    <div class="btn-row"><button id="btn-clear-downloads">清空记录</button></div>
-  </div>
+    <div class="top-tools">
+      <span class="conn" id="conn-pill"><span class="dot"></span><span id="conn-text">连接中</span></span>
+      <button class="ghost sm" id="btn-refresh" type="button">刷新</button>
+    </div>
+  </header>
 
-  <div class="card">
-    <div class="row" style="margin-bottom:6px"><strong>插件设置</strong></div>
-    <div id="settings"></div>
-    <p class="hint">这些设置与播放器内「设置 → 插件 → 小林的音源扩展」是同一份数据，改任一处都会生效。</p>
-    <div class="btn-row"><button id="btn-logs">查看宿主日志</button></div>
-    <p class="hint">会在桌面弹出一个终端窗口，实时跟踪宿主日志 <code>logs/app.log</code>：Windows 用 PowerShell，macOS 用「终端」，Linux 试常见终端（gnome-terminal / konsole / xterm 等）。</p>
-  </div>
+  <nav class="tabs" aria-label="控制台功能">
+    <button class="tab active" data-page="sources" type="button" aria-current="page">音源管理 <span class="tab-count" id="nav-source-count">—</span></button>
+    <button class="tab" data-page="evaluate" type="button">音源评测</button>
+    <button class="tab" data-page="accounts" type="button">账号与设置</button>
+  </nav>
 
-  <footer class="page-footer">
-    <span>@Linmord</span>
-    <span class="sep">·</span>
-    <a href="https://github.com/Linmord/ypm-plugin-lingaiyuelx" target="_blank" rel="noopener">GitHub</a>
-    <span class="sep">·</span>
-    <span id="plugin-version">v—</span>
-  </footer>
+  <div id="global-error" class="alert" hidden></div>
+
+  <main>
+    <section class="page active" data-page="sources" aria-label="音源管理">
+      <div id="luoxue"><div class="panel loading"><div class="spinner"></div>正在读取音源与检测结果…</div></div>
+    </section>
+
+    <section class="page" data-page="evaluate" aria-label="音源评测" hidden>
+      <div class="panel">
+        <div class="panel-head">
+          <div><h2>音源评测</h2><p>手动评测与手动检查共用可用音源列表，只是把测试曲换成你选的歌曲；可用项按实测优先级写入，不可用项不收录。</p></div>
+        </div>
+        <div class="form-block">
+          <div class="form-row">
+            <div class="field">
+              <label>歌曲平台</label>
+              <div class="seg" aria-label="评测平台">
+                <button class="active" data-eval-platform="tx" type="button">QQ</button>
+                <button data-eval-platform="wy" type="button">网易云</button>
+              </div>
+            </div>
+            <div class="field grow">
+              <label for="eval-query">搜索歌曲</label>
+              <div class="input-row">
+                <input type="search" id="eval-query" placeholder="歌名或歌手，例如：青花瓷 周杰伦" autocomplete="off">
+                <button class="primary" id="btn-eval-search" type="button">搜索</button>
+              </div>
+            </div>
+          </div>
+          <div class="samples-row"><span>样曲</span><div id="eval-samples" class="samples"><span class="muted">加载中…</span></div></div>
+          <div id="eval-search-results" class="track-list"></div>
+          <div id="eval-selected" class="selected-wrap"></div>
+        </div>
+        <div class="form-block options-block">
+          <div class="option-line">
+            <span class="option-label">音质档位</span>
+            <div id="eval-qualities" class="inline-checks quality-checks">
+              <label class="check-chip"><input type="checkbox" class="eval-quality" value="128k"><span>128k</span></label>
+              <label class="check-chip"><input type="checkbox" class="eval-quality" value="320k"><span>320k</span></label>
+              <label class="check-chip"><input type="checkbox" class="eval-quality" value="flac"><span>无损</span></label>
+            </div>
+          </div>
+          <div class="option-line">
+            <span class="option-label">评测音源</span>
+            <div>
+              <div id="eval-sources" class="source-checks"><div class="empty">正在读取音源列表…</div></div>
+              <div class="mini-actions">
+                <button class="ghost" data-act="eval-select-sources" data-mode="all" type="button">全选</button>
+                <button class="ghost" data-act="eval-select-sources" data-mode="enabled" type="button">仅启用</button>
+                <button class="ghost" data-act="eval-select-sources" data-mode="none" type="button">清空</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="run-bar">
+          <span id="eval-estimate" class="estimate">请先选择评测歌曲。</span>
+          <div class="run-actions">
+            <button class="danger" id="btn-eval-cancel" type="button" hidden>停止评测</button>
+            <button class="primary" id="btn-eval-start" type="button" disabled>开始评测</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel results-panel">
+        <div class="panel-head small-head"><div><h2>评测结果</h2></div><span class="meta">每格完成后立即写入对应平台 × 音质的可用音源</span></div>
+        <div id="eval-progress"></div>
+        <div id="eval-summary" class="eval-summary"></div>
+        <div id="eval-results" class="eval-results"><div class="empty">选好歌曲后开始评测，结果会实时显示在这里。</div></div>
+      </div>
+    </section>
+
+    <section class="page" data-page="accounts" aria-label="账号与设置" hidden>
+      <div class="section-title"><h2>账号登录</h2><p>聚合管理两个平台；登录、切换账号或修改设置后，请回播放器重新加载插件。</p></div>
+      <div id="providers"><div class="panel loading"><div class="spinner"></div>正在读取账号…</div></div>
+      <div class="panel">
+        <div class="panel-head"><div><h2>音乐下载</h2><p>在播放器里右键歌曲 →「下载歌曲」即可加入队列。下载使用最高可用音质，进度每 2 秒自动刷新。</p></div></div>
+        <div class="cf-row" style="margin-bottom:8px">
+          <label style="flex:none;width:auto">保存目录</label>
+          <input type="text" id="download-dir" placeholder="例如 D:\music，留空恢复默认" autocomplete="off" style="flex:1">
+          <button id="btn-save-download-dir" class="primary sm" type="button">保存</button>
+          <button id="btn-reset-download-dir" class="ghost sm" type="button">恢复默认</button>
+        </div>
+        <p class="hint" id="download-dir-hint" style="margin:0 0 8px"></p>
+        <div id="download-list"></div>
+        <div class="btn-row"><button id="btn-clear-downloads" class="ghost sm" type="button">清空记录</button></div>
+      </div>
+      <div class="panel settings-panel">
+        <div class="panel-head"><div><h2>插件设置</h2><p>与播放器「设置 → 插件 → 小林音源增强版（含下载）」共用同一份数据。</p></div></div>
+        <div id="settings"></div>
+        <div class="settings-foot">
+          <button id="btn-diag" class="primary sm" type="button">查看插件诊断</button>
+          <button id="btn-logs" class="ghost sm" type="button">在终端查看日志</button>
+          <span class="meta">诊断弹窗显示插件控制台输出；终端窗口同时跟踪插件诊断与宿主日志（过滤 mygo / artwork 噪声）</span>
+        </div>
+        <details class="sys-details"><summary>系统信息</summary><dl id="sys-info" class="sys-info"></dl></details>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">小林音源增强版（含下载） · @Linmord · <a href="https://github.com/Linmord/ypm-plugin-lingaiyuelx" target="_blank" rel="noopener">GitHub</a></footer>
 </div>
 
-<div class="toast" id="toast"></div>
+<div id="eval-detail-modal" class="modal-mask" hidden>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="eval-detail-title">
+    <div class="modal-head">
+      <div class="grow"><b id="eval-detail-title"></b><div id="eval-detail-sub" class="meta"></div></div>
+      <div class="actions">
+        <button class="ghost sm" data-act="eval-copy-all" type="button">复制详情</button>
+        <button class="ghost sm" data-act="eval-detail-close" type="button">关闭</button>
+      </div>
+    </div>
+    <div id="eval-detail-body" class="modal-body"></div>
+  </div>
+</div>
+
+<div id="diag-modal" class="modal-mask" hidden>
+  <div class="modal-card diag-card" role="dialog" aria-modal="true" aria-labelledby="diag-title">
+    <div class="modal-head">
+      <div class="grow"><b id="diag-title">插件诊断日志</b><div id="diag-meta" class="meta"></div></div>
+      <div class="actions">
+        <button id="btn-diag-terminal" class="ghost sm" type="button">终端查看</button>
+        <button id="btn-diag-refresh" class="ghost sm" type="button">刷新</button>
+        <button id="btn-diag-copy" class="primary sm" type="button">复制</button>
+        <button id="btn-diag-clear" class="ghost sm" type="button">清空</button>
+        <button id="btn-diag-close" class="ghost sm" type="button">关闭</button>
+      </div>
+    </div>
+    <div class="modal-body">
+      <pre id="diag-text" class="diag-text">正在读取插件诊断日志…</pre>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script>
 let timer = null;
-let pending = null;
+let lxDrag = null;
+let lastData = null;
+let lastLx = null;
+let currentPage = 'sources';
+const diagState = { open: false, timer: null, text: '', loading: false };
 
-const $ = (sel) => document.querySelector(sel);
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+const lxView = { query: '', status: 'all', importOpen: false, customOpen: false, sourceOpen: false, sourceFilter: '' };
+const CORE_QUALITIES = ['128k', '320k', 'flac'];
+const PAGES = { sources: '音源管理', evaluate: '音源评测', accounts: '账号与设置' };
+const $ = (selector) => document.querySelector(selector);
+const $$ = (selector) => [...document.querySelectorAll(selector)];
+const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
+
+const ICON_PATHS = {
+  sources: '<path d="M12 3 3 7.5 12 12l9-4.5L12 3Z"/><path d="m3 12 9 4.5 9-4.5"/><path d="m3 16.5 9 4.5 9-4.5"/>',
+  evaluate: '<path d="M4 19V10"/><path d="M10 19V5"/><path d="M16 19v-7"/><path d="M22 19H2"/>',
+  accounts: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  settings: '<path d="M4 6h10"/><path d="M18 6h2"/><circle cx="16" cy="6" r="2"/><path d="M4 12h2"/><path d="M10 12h10"/><circle cx="8" cy="12" r="2"/><path d="M4 18h10"/><path d="M18 18h2"/><circle cx="16" cy="18" r="2"/>',
+  sync: '<path d="M20 6v5h-5"/><path d="M4 18v-5h5"/><path d="M19.2 9A8 8 0 0 0 5 6.5L4 11"/><path d="M4.8 15A8 8 0 0 0 19 17.5l1-4.5"/>',
+  check: '<path d="m5 12 4 4L19 6"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',
+  music: '<path d="M9 18V5l10-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="16" cy="16" r="3"/>',
+  play: '<path d="m8 5 11 7-11 7V5Z"/>',
+  stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>',
+  upload: '<path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 20h16"/>',
+  trash: '<path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="m6 7 1 13h10l1-13"/>',
+  up: '<path d="m6 15 6-6 6 6"/>',
+  down: '<path d="m6 9 6 6 6-6"/>',
+  grip: '<circle cx="9" cy="6" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="6" r="1" fill="currentColor" stroke="none"/><circle cx="9" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="9" cy="18" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="18" r="1" fill="currentColor" stroke="none"/>',
+  alert: '<path d="M12 3 2.8 19h18.4L12 3Z"/><path d="M12 9v4"/><path d="M12 16.5h.01"/>',
+};
+
+function ico(name) {
+  return '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICON_PATHS[name] || '') + '</svg>';
+}
 
 function toast(text) {
   const el = $('#toast');
   el.textContent = text;
   el.classList.add('show');
   clearTimeout(el._t);
-  el._t = setTimeout(() => el.classList.remove('show'), 2000);
+  el._t = setTimeout(() => el.classList.remove('show'), 2400);
 }
 
 async function api(path, options) {
   const res = await fetch(path, options);
-  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    const error = new Error(data.error || res.statusText);
+    error.data = data;
+    throw error;
+  }
   return res.json();
 }
 
-function qrBlock(p) {
-  if (!p.prompt || !p.prompt.qr) return '';
-  const text = p.prompt.qr;
-  // 二维码内容本身就是一段 URL，交给外部服务渲染成图片。
-  // 之前换成本地生成，结果扫不出来，改回外部服务。
+function normalizePage(page) {
+  const value = String(page || '').replace(/^#/, '');
+  if (value === 'overview' || !value) return 'sources';
+  if (value === 'settings') return 'accounts';
+  return PAGES[value] ? value : 'sources';
+}
+
+function setConnection(online, text) {
+  const pill = $('#conn-pill');
+  const label = $('#conn-text');
+  if (!pill || !label) return;
+  pill.classList.toggle('online', online === true);
+  pill.classList.toggle('offline', online === false);
+  label.textContent = text || (online ? '在线' : '离线');
+}
+
+function showGlobalError(err) {
+  const box = $('#global-error');
+  if (!box) return;
+  box.hidden = false;
+  box.innerHTML = '<strong>' + ico('alert') + '连不上本地控制台</strong>' +
+    '<p class="hint">' + esc(err && err.message ? err.message : String(err)) + '</p>' +
+    '<div class="btn-row" style="margin-top:7px"><button class="primary sm" data-act="retry-load" type="button">重试连接</button></div>';
+}
+
+function hideGlobalError() {
+  const box = $('#global-error');
+  if (box) { box.hidden = true; box.innerHTML = ''; }
+}
+
+function switchPage(page, options = {}) {
+  const next = normalizePage(page);
+  currentPage = next;
+  $$('.tab').forEach((tab) => {
+    const active = tab.dataset.page === next;
+    tab.classList.toggle('active', active);
+    if (active) tab.setAttribute('aria-current', 'page');
+    else tab.removeAttribute('aria-current');
+  });
+  $$('.page').forEach((section) => {
+    const active = section.dataset.page === next;
+    section.classList.toggle('active', active);
+    section.hidden = !active;
+  });
+  document.title = PAGES[next] + ' · 小林音源增强版（含下载）';
+  if (!options.silentHash && location.hash !== '#' + next) {
+    try { history.replaceState(null, '', '#' + next); }
+    catch (_) { location.hash = next; }
+  }
+  window.scrollTo(0, 0);
+}
+
+function fmtTime(ts) {
+  if (!ts) return '尚未';
+  const date = new Date(Number(ts));
+  if (Number.isNaN(date.getTime())) return '尚未';
+  const time = date.toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  if (date.toDateString() === new Date().toDateString()) return time;
+  return (date.getMonth() + 1) + '/' + date.getDate() + ' ' + time;
+}
+
+function fmtDur(seconds) {
+  const total = Math.max(0, Math.round(Number(seconds) || 0));
+  return Math.floor(total / 60) + ':' + String(total % 60).padStart(2, '0');
+}
+
+function fmtMs(ms) {
+  const value = Math.max(0, Number(ms) || 0);
+  if (value < 1000) return Math.round(value) + 'ms';
+  return (value / 1000).toFixed(value < 10000 ? 1 : 0) + 's';
+}
+
+function fmtElapsed(ms) {
+  const seconds = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
+  if (seconds < 60) return seconds + 's';
+  return Math.floor(seconds / 60) + 'm ' + String(seconds % 60).padStart(2, '0') + 's';
+}
+
+function truncate(text, max) {
+  const value = String(text || '');
+  return value.length > max ? value.slice(0, Math.max(0, max - 1)) + '…' : value;
+}
+
+function lxQualityLabel(value) {
+  return ({
+    '128k': '128k', '192k': '192k', '320k': '320k', flac: '无损',
+    flac24bit: '无损', hires: '无损', atmos: 'Atmos', atmos_plus: 'Atmos+',
+    master: 'Master', jymaster: 'Master', sky: 'Sky', jyeffect: 'Effect', low: '低码率',
+  })[String(value || '').toLowerCase()] || String(value || '');
+}
+
+function lxQualityMode(value) {
+  const key = String(value || '').trim().toLowerCase();
+  if (['auto_best', 'auto', 'best', 'hires', 'auto_available', 'available', 'fallback', 'auto_fallback'].includes(key)) return 'auto_best';
+  if (['lossless', 'flac', 'flac24bit'].includes(key)) return 'lossless';
+  if (['high', '320k', 'exhigh'].includes(key)) return 'high';
+  if (['standard', '128k'].includes(key)) return 'standard';
+  return 'auto_best';
+}
+
+function lxQualityModeLabel(value) {
+  return ({
+    auto_best: '自动',
+    lossless: '无损',
+    high: '高音质 320k',
+    standard: '标准 128k',
+  })[lxQualityMode(value)];
+}
+
+function lxEffective(health, script) {
+  if (script && script.merged) return 'merged';
+  if (script && script.autoSkipped) return 'autoskip';
+  if (!health) return 'unchecked';
+  if (health.status === 'removed') return 'removed';
+  if (health.status === 'untested') return 'untested';
+  if (health.enabled === false) return 'disabled';
+  if ((Number(health.cooldownCount) || 0) > 0 || health.status === 'cooldown') return 'cooldown';
+  if (health.status === 'degraded') return 'degraded';
+  if (health.status === 'healthy') return 'healthy';
+  return 'unchecked';
+}
+
+function lxFilterState(state) {
+  if (state === 'healthy' || state === 'degraded' || state === 'cooldown' || state === 'disabled') return state;
+  if (state === 'removed') return 'disabled';
+  if (state === 'merged' || state === 'autoskip') return 'skipped';
+  return 'unchecked';
+}
+
+function computeLxCounts(scripts) {
+  const counts = { healthy: 0, degraded: 0, cooldown: 0, disabled: 0, unchecked: 0, merged: 0, skipped: 0, removed: 0 };
+  for (const script of scripts || []) {
+    const state = lxEffective(script.health, script);
+    if (state === 'healthy') counts.healthy++;
+    else if (state === 'degraded') counts.degraded++;
+    else if (state === 'cooldown') counts.cooldown++;
+    else if (state === 'disabled') counts.disabled++;
+    else if (state === 'merged') counts.merged++;
+    else if (state === 'autoskip') counts.skipped++;
+    else if (state === 'removed') counts.removed++;
+    else counts.unchecked++;
+  }
+  return counts;
+}
+
+function lxProgressText(sub) {
+  if (!sub || !(sub.syncing || sub.checking)) return '';
+  const progress = sub.progress || {};
+  if (progress.total) {
+    const label = sub.syncing && progress.phase !== 'check'
+      ? ({ sync: '读取仓库', download: '下载脚本', import: '导入脚本' }[progress.phase] || '同步')
+      : '检查音源';
+    return '正在' + label + ' ' + progress.done + '/' + progress.total + (progress.current ? ' · ' + progress.current : '');
+  }
+  return sub.syncing ? '正在读取订阅仓库…' : '正在准备检查…';
+}
+
+function lxBadge(script, sub) {
+  const health = script && script.health;
+  const checking = Boolean(sub && (sub.checking || sub.syncing));
+  if (script && script.merged) return '<span class="badge off">子源已托管</span>';
+  if (script && script.autoSkipped) return '<span class="badge warn">已跳过</span>';
+  if (!health) {
+    if (checking) return '<span class="badge info">检查中</span>';
+    return '<span class="badge off">' + (script && script.healthStale ? '待复检' : '待检查') + '</span>';
+  }
+  const state = lxEffective(health, script);
+  if (state === 'removed') return '<span class="badge off">已下架</span>';
+  if (state === 'untested') return '<span class="badge off">未覆盖</span>';
+  if (state === 'disabled') return '<span class="badge err">已禁用</span>';
+  if (state === 'cooldown') return '<span class="badge info">冷却中</span>';
+  if (state === 'degraded') return '<span class="badge warn">部分可用</span>';
+  if (state === 'healthy') return '<span class="badge on">可用</span>';
+  return '<span class="badge off">待检查</span>';
+}
+
+function lxShortActual(cell) {
+  if (!cell) return '';
+  if (cell.bitsPerSample) return (cell.container === 'wav' ? 'WAV' : 'FLAC') + ' ' + cell.bitsPerSample + 'bit';
+  if (cell.avgKbps) {
+    const name = cell.container === 'mp4' ? 'M4A' : cell.container === 'mp3' ? 'MP3' : cell.container === 'ogg' ? 'OGG' : '音频';
+    return name + ' ' + cell.avgKbps + 'k';
+  }
+  if (cell.actualType) return lxQualityLabel(cell.actualType);
+  return '';
+}
+
+function capItemHtml(quality, cell) {
+  const label = lxQualityLabel(quality);
+  if (!cell) {
+    return '<span class="cap-item unknown" title="' + esc(label + '：未检查') + '"><b>' + esc(label) + ' ?</b><small>未检查</small></span>';
+  }
+  let cls = 'err';
+  let mark = '✕';
+  let stateLabel = '失败';
+  let short = lxShortActual(cell) || '不可用';
+  if (cell.skipped) {
+    cls = 'unknown'; mark = '—'; stateLabel = '未测试'; short = '基础档失败';
+  } else if (cell.state === 'cooldown') {
+    cls = 'warn'; mark = '◷'; stateLabel = '冷却中'; short = '冷却中';
+  } else if (cell.ok) {
+    cls = 'ok'; mark = '✓'; stateLabel = '达标'; short = lxShortActual(cell) || '达标';
+  } else if (cell.state === 'near') {
+    cls = 'warn'; mark = '≈'; stateLabel = '低档位'; short = '仅 ' + ((cell.bitsPerSample || 16) + 'bit');
+  } else if (cell.usable) {
+    cls = 'warn'; mark = '≈'; stateLabel = '待证实'; short = cell.confirmed ? '低无损' : '待证实';
+  } else if (cell.state === 'incapable') {
+    cls = 'err'; mark = '✕'; stateLabel = '不可用'; short = cell.status === 'trial_clip' ? '试听/截断' : (lxShortActual(cell) || '低档位');
+  } else if (cell.state === 'timeout') {
+    cls = 'err'; mark = '✕'; stateLabel = '超时'; short = '超时';
+  }
+  const reason = cell.reason || cell.error || '';
+  const tip = [
+    '请求 ' + label + '：' + stateLabel,
+    cell.actualLabel ? '实测 ' + cell.actualLabel : '',
+    reason,
+    cell.httpStatus ? 'HTTP ' + cell.httpStatus : '',
+    cell.host || '',
+    cell.elapsedMs ? fmtMs(cell.elapsedMs) : '',
+    cell.checkedAt ? '检查于 ' + fmtTime(cell.checkedAt) : '',
+  ].filter(Boolean).join(' · ');
+  return '<span class="cap-item ' + cls + '" title="' + esc(tip) + '" aria-label="' + esc(tip) + '"><b>' + esc(label + ' ' + mark) + '</b><small>' + esc(short) + '</small></span>';
+}
+
+function capRowsHtml(platforms, health, sourceName = '') {
+  if (!platforms.length) return '<div class="cap-lines"><span class="cap-none">未接入 wy / tx</span></div>';
+  return '<div class="cap-lines">' + platforms.map((platform) => {
+    const route = health && health.routes ? health.routes[platform] : null;
+    if (!route) return '<div class="cap-row"><span class="cap-platform" title="' + (platform === 'wy' ? '网易 wy' : 'QQ tx') + '">' + platform + '</span><span class="cap-none">未检查</span></div>';
+    if (!route.qualities || typeof route.qualities !== 'object') {
+      const ok = route.ok === true;
+      const actual = route.quality || '';
+      return '<div class="cap-row"><span class="cap-platform">' + platform + '</span><div class="cap-items"><span class="cap-item ' + (ok ? 'ok' : 'err') + ' cap-legacy"><b>' + (ok ? '达标 ✓' : '未达标 ✕') + '</b><small>' + esc(truncate(route.error || route.reason || actual || '旧记录', 36)) + '</small></span></div></div>';
+    }
+    const detailBtn = sourceName
+      ? '<button class="cap-item cap-detail-item" data-act="lx-check-detail" data-source="' + esc(sourceName) + '" data-platform="' + esc(platform) + '" type="button" title="查看该平台检查地址与响应详情"><b>详情</b><small>地址 / 响应</small></button>'
+      : '';
+    return '<div class="cap-row"><span class="cap-platform" title="' + (platform === 'wy' ? '网易 wy' : 'QQ tx') + '">' + platform + '</span><div class="cap-items">' +
+      CORE_QUALITIES.map((quality) => capItemHtml(quality, route.qualities[quality])).join('') + detailBtn + '</div></div>';
+  }).join('') + '</div>';
+}
+
+function routeTableHtml(health) {
+  const table = health && health.routeTable && typeof health.routeTable === 'object' ? health.routeTable : null;
+  const boxes = ['wy', 'tx'].map((platform) => {
+    const label = platform === 'wy' ? '网易云 wy' : 'QQ tx';
+    const lines = CORE_QUALITIES.map((quality) => {
+      const rows = table && table[platform] && Array.isArray(table[platform][quality])
+        ? table[platform][quality]
+        : [];
+      const pills = rows.length
+        ? rows.map((row) => {
+          const near = row.state === 'near';
+          const tip = [
+            '第 ' + (row.rank || '') + ' 位 · 优先级 ' + (row.priority == null ? '—' : row.priority),
+            row.actualLabel || lxQualityLabel(row.actualType || quality),
+            row.elapsedMs ? fmtMs(row.elapsedMs) : '',
+            row.testSong ? (row.testMode === 'manual' ? '手动评测曲：' : '检查曲：') + row.testSong : '',
+          ].filter(Boolean).join(' · ');
+          return '<span class="route-pill ' + (near ? 'near' : 'ok') + '" title="' + esc(tip) + '"><b>' +
+            esc(row.rank || '') + '</b>' + esc(row.name) + (near ? ' ≈' : '') +
+            '<em>' + esc(Math.round(Number(row.priority) || 0)) + '</em></span>';
+        }).join('')
+        : '<span class="muted">无可用项</span>';
+      return '<div class="route-line"><span class="route-q">' + esc(lxQualityLabel(quality)) + '</span>' +
+        '<div class="route-pills">' + pills + '</div></div>';
+    }).join('');
+    return '<div class="route-platform"><h3>' + label + '</h3>' + lines + '</div>';
+  }).join('');
+  return '<div class="panel"><div class="panel-head"><div><div class="title-wrap"><h2>可用音源</h2>' +
+    '<span class="meta">默认检查用《我对缘分小心翼翼》，手动评测用所选歌曲；只收录可用项并按实测优先级排序</span></div></div></div>' +
+    '<div class="route-box">' + boxes + '</div></div>';
+}
+
+function lxStateLabel(script) {
+  const state = lxEffective(script && script.health, script);
+  const labels = {
+    healthy: '可用', degraded: '部分可用', cooldown: '冷却中',
+    disabled: '已禁用', removed: '已下架', untested: '未覆盖',
+    merged: '子源已托管', autoskip: '已跳过',
+  };
+  return labels[state] || (script && script.healthStale ? '待复检' : '待检查');
+}
+
+function lxRouteScoreInfo(lx, name) {
+  const table = lx && lx.health && lx.health.routeTable;
+  const scores = [];
+  for (const platform of ['wy', 'tx']) {
+    for (const quality of CORE_QUALITIES) {
+      const rows = table && table[platform] && table[platform][quality];
+      if (!Array.isArray(rows)) continue;
+      const row = rows.find((item) => item && item.name === name);
+      if (row) scores.push(Math.max(0, Number(row.priority) || 0));
+    }
+  }
+  if (!scores.length) return { score: null, cells: 0 };
+  const avg = scores.reduce((sum, value) => sum + value, 0) / scores.length;
+  return { score: Math.round(avg * 10) / 10, cells: scores.length };
+}
+
+function sourceOptionHtml(script, lx, sub, selected) {
+  const name = String(script.name || '');
+  const info = lxRouteScoreInfo(lx, name);
+  const platforms = ['wy', 'tx'].filter((platform) => Array.isArray(script.sources) && script.sources.includes(platform));
+  const totalCells = Math.max(0, platforms.length * CORE_QUALITIES.length);
+  const stateLabel = lxStateLabel(script);
+  const tags = [
+    script.subscription ? '<span class="tag">订阅</span>' : '',
+    script.multiBackend ? '<span class="tag">多后端</span>' : '',
+  ].filter(Boolean).join('');
+  const subParts = [];
+  if (script.infoName && script.infoName !== script.name) subParts.push(script.infoName);
+  subParts.push(info.cells ? '可用 ' + info.cells + '/' + totalCells + ' 格' : (script.health ? '无可用格' : stateLabel));
+  const scoreHtml = info.score == null
+    ? '<span class="so-score none"><b>—</b><small>评分</small></span>'
+    : '<span class="so-score"><b>' + info.score.toFixed(1) + '</b><small>评分</small></span>';
+  const search = [name, script.infoName || '', stateLabel, script.subscription ? '订阅' : '', script.multiBackend ? '多后端' : ''].join(' ').toLowerCase();
+  return '<button class="source-opt' + (selected ? ' selected' : '') + '" data-act="source-option" data-name="' + esc(name) +
+    '" data-search="' + esc(search) + '" type="button" role="option" aria-selected="' + (selected ? 'true' : 'false') + '">' +
+    '<span class="so-main"><span class="so-title">' + (selected ? '<span class="so-check">✓</span>' : '') +
+      '<strong>' + esc(name) + '</strong>' + tags + '</span>' +
+      '<span class="so-sub">' + esc(subParts.join(' · ')) + '</span></span>' +
+    '<span class="so-side">' + lxBadge(script, sub) + scoreHtml + '</span></button>';
+}
+
+function filterSourcePicker() {
+  const list = $('#source-picker-list');
+  if (!list) return;
+  const input = $('#source-picker-filter');
+  if (input && input.value !== lxView.sourceFilter) input.value = lxView.sourceFilter;
+  const query = String(lxView.sourceFilter || '').trim().toLowerCase();
+  let visible = 0;
+  for (const option of $$('#source-picker-list .source-opt')) {
+    const match = !query || String(option.dataset.search || option.textContent || '').toLowerCase().includes(query);
+    option.hidden = !match;
+    if (match) visible++;
+  }
+  const empty = $('#source-picker-empty');
+  if (empty) {
+    empty.hidden = visible > 0;
+    empty.textContent = query ? '没有匹配的音源' : '暂无可选音源';
+  }
+}
+
+function applySourcePickerOpen() {
+  const picker = $('#source-picker');
+  const menu = $('#source-picker-menu');
+  if (!picker || !menu) return;
+  picker.classList.toggle('open', lxView.sourceOpen);
+  menu.hidden = !lxView.sourceOpen;
+  const trigger = picker.querySelector('.source-picker-trigger');
+  if (trigger) trigger.setAttribute('aria-expanded', lxView.sourceOpen ? 'true' : 'false');
+  if (!lxView.sourceOpen) {
+    lxView.sourceFilter = '';
+    filterSourcePicker();
+  }
+}
+
+function toggleSourcePicker() {
+  lxView.sourceOpen = !lxView.sourceOpen;
+  if (lxView.sourceOpen) lxView.sourceFilter = '';
+  applySourcePickerOpen();
+  if (lxView.sourceOpen) filterSourcePicker();
+}
+
+async function selectSourceName(name) {
+  if (!name) return;
+  lxView.sourceOpen = false;
+  lxView.sourceFilter = '';
+  applySourcePickerOpen();
+  try {
+    await api('/api/settings', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sourceName: name }),
+    });
+    toast('已选择指定音源「' + name + '」，重载插件后生效（在插件设置里改可立即生效）');
+    refresh._sig = '';
+    clearTimeout(timer);
+    await refresh();
+  } catch (err) {
+    toast('保存失败：' + (err && err.message ? err.message : String(err)));
+  }
+}
+
+function sourceAccessPanel(scripts, settings, lx) {
+  const sourceMode = settings && settings.sourceMode === 'auto' ? 'auto' : 'manual';
+  const names = scripts.map((script) => String(script.name || '').trim()).filter(Boolean);
+  const requested = String(settings && settings.sourceName || '').trim();
+  const sourceName = names.includes(requested) ? requested : (names[0] || '');
+  const selectedScript = scripts.find((script) => script.name === sourceName) || null;
+  const sub = lx && lx.subscription ? lx.subscription : {};
+  const selectedInfo = sourceName ? lxRouteScoreInfo(lx, sourceName) : { score: null, cells: 0 };
+  const selectedPlatforms = selectedScript && Array.isArray(selectedScript.sources)
+    ? ['wy', 'tx'].filter((platform) => selectedScript.sources.includes(platform)).length
+    : 0;
+  const selectedMax = selectedPlatforms * CORE_QUALITIES.length;
+  const selectedMeta = selectedScript
+    ? [lxStateLabel(selectedScript), selectedInfo.cells ? selectedInfo.cells + '/' + selectedMax + ' 格可用' : '暂无可用格'].join(' · ')
+    : '暂无可选音源';
+  const selectedScore = selectedInfo.score == null
+    ? ''
+    : '<span class="so-score"><b>' + selectedInfo.score.toFixed(1) + '</b><small>评分</small></span>';
+  const picker = '<div class="source-picker' + (lxView.sourceOpen ? ' open' : '') + '" id="source-picker">' +
+    '<button class="source-picker-trigger" data-act="source-picker-toggle" type="button"' + (names.length ? '' : ' disabled') +
+      ' aria-haspopup="listbox" aria-expanded="' + (lxView.sourceOpen ? 'true' : 'false') + '">' +
+      '<span class="spt-main"><strong>' + esc(sourceName || '暂无音源') + '</strong><small>' + esc(selectedMeta) + '</small></span>' +
+      '<span class="spt-side">' + selectedScore + '<span class="spt-arrow">▼</span></span></button>' +
+    '<div class="source-picker-menu" id="source-picker-menu"' + (lxView.sourceOpen ? '' : ' hidden') + ' role="listbox">' +
+      '<div class="source-picker-search">' + ico('search') +
+        '<input type="search" id="source-picker-filter" placeholder="筛选音源名称、状态或标签…" value="' + esc(lxView.sourceFilter) + '" autocomplete="off"></div>' +
+      '<div class="source-picker-list" id="source-picker-list">' +
+        scripts.map((script) => sourceOptionHtml(script, lx, sub, script.name === sourceName)).join('') +
+        '<div class="source-picker-empty" id="source-picker-empty"' + (scripts.length ? ' hidden' : '') + '>' +
+          (scripts.length ? '暂无可选音源' : '暂无音源') + '</div>' +
+      '</div>' +
+    '</div></div>';
+  const badge = sourceMode === 'manual'
+    ? '<span class="badge on">指定' + (sourceName ? '：' + esc(sourceName) : '') + '</span>'
+    : '<span class="badge info">自动</span>';
+  const hint = sourceMode === 'manual'
+    ? '播放器只加载「' + (sourceName || '未选择') + '」，并只尝试这个音源；自动音质会接受该源实际可达的档位，格式校验与试听拦截照常生效。'
+    : '播放器加载全部已启用音源，按上方「可用音源」的档位与排序回落。';
+  return '<div class="panel">' +
+    '<div class="panel-head"><div><div class="title-wrap"><h2>接入方式</h2>' + badge + '</div>' +
+      '<p>指定：只加载并尝试所选音源；自动：加载全部音源并按可用音源排序回落。控制台修改后需重载插件生效。</p></div></div>' +
+    '<div class="connect-row">' +
+      '<label class="field mode-field"><span>接入方式</span><select data-set="sourceMode">' +
+        '<option value="manual"' + (sourceMode === 'manual' ? ' selected' : '') + '>指定</option>' +
+        '<option value="auto"' + (sourceMode === 'auto' ? ' selected' : '') + '>自动</option>' +
+      '</select></label>' +
+      '<div class="field"><span>指定音源</span>' + picker + '</div>' +
+    '</div>' +
+    '<div class="inline-msg">' + esc(hint) + '</div>' +
+  '</div>';
+}
+
+function luoxueBlock(lx, settings = {}) {
+  const scripts = (lx && lx.scripts) || [];
+  const sub = (lx && lx.subscription) || {};
+  const busy = Boolean(sub.syncing || sub.checking);
+  const progress = sub.progress || {};
+  const counts = computeLxCounts(scripts);
+  const progressText = lxProgressText(sub);
+  const lastResult = sub.lastResult;
+  const failed = lastResult && Array.isArray(lastResult.failed) ? lastResult.failed : [];
+  const removed = lastResult && Array.isArray(lastResult.removed) ? lastResult.removed : [];
+  const failedText = failed.length
+    ? '同步失败 ' + failed.length + ' 个：' + failed.slice(0, 3).map((item) => item.name + '（' + item.error + '）').join('；') + (failed.length > 3 ? ' 等' : '')
+    : '';
+  const suppressedCount = Array.isArray(sub.suppressed) ? sub.suppressed.length : 0;
+  const repoLabel = String(sub.repo || 'https://github.com/liuyunss/LX-source').replace(/^https?:\/\/github\.com\//i, '');
+  const repoStates = Array.isArray(sub.repos) ? sub.repos : [];
+  const repoTags = repoStates.length
+    ? repoStates.map((item) => '<span class="tag">' + esc(item.name || String(item.id || item.repo || '').replace(/^https?:\/\/github\.com\//i, '')) + '</span>').join('')
+    : '<span class="tag">' + esc(repoLabel) + '</span>';
+  const repoStatusHtml = repoStates.map((item) => {
+    const label = esc(item.name || String(item.id || item.repo || '订阅源').replace(/^https?:\/\/github\.com\//i, ''));
+    const removeBtn = item.custom
+      ? '<button class="ghost sm" data-act="lx-custom-remove" data-id="' + esc(item.id || '') + '" type="button">移除</button>'
+      : '';
+    if (item.error) {
+      return '<div class="repo-status err"><span class="repo-status-text">' + label + ' 读取失败：' +
+        esc(item.error) + '</span>' + removeBtn + '</div>';
+    }
+    let desc;
+    if (item.custom) {
+      if (item.ok === null || item.ok === undefined) desc = '等待同步';
+      else if (item.detection === 'direct-script' || item.detection === 'direct-url') {
+        desc = '自定义脚本 ' + esc(item.available || 0) + ' 个（同步时取最新版）';
+      } else {
+        desc = '自定义仓库，发现 ' + esc(item.candidates || 0) + ' 个脚本，可用 ' + esc(item.available || 0) + ' 个';
+      }
+    } else {
+      desc = item.detection === 'direct-script'
+        ? '直连主脚本 ' + esc(item.available || 0) + ' 个（始终取仓库最新版）'
+        : '每日检测可用 ' + esc(item.available || 0) + ' 个' +
+          (item.unavailable ? ' · 跳过不可用/未检测 ' + esc(item.unavailable) + ' 个' : '');
+    }
+    return '<div class="repo-status"><span class="repo-status-text">' + label + '：' + desc +
+      (item.statusAt ? ' · ' + esc(item.statusAt) : '') + '</span>' + removeBtn + '</div>';
+  }).join('');
+  const customPanel =
+    '<div class="import-panel custom-panel ' + (lxView.customOpen ? 'show' : '') + '" id="lx-custom-panel">' +
+      '<div class="import-grid custom-grid">' +
+        '<label class="import-field"><span>仓库或脚本地址</span><input type="text" id="lx-custom-repo" placeholder="https://github.com/owner/repo 或 raw/jsDelivr .js 直链" autocomplete="off"></label>' +
+        '<label class="import-field"><span>分支（可选）</span><input type="text" id="lx-custom-branch" placeholder="自动 main/master" autocomplete="off"></label>' +
+        '<label class="import-field"><span>脚本路径（可选）</span><input type="text" id="lx-custom-file" placeholder="如 sources/foo.js；留空自动发现" autocomplete="off"></label>' +
+        '<label class="import-field"><span>显示名称（可选）</span><input type="text" id="lx-custom-label" placeholder="默认取脚本名" autocomplete="off"></label>' +
+      '</div>' +
+      '<div class="import-foot"><span class="hint">支持 GitHub 仓库、文件链接与 raw/jsDelivr .js 直链；留空脚本路径会自动扫描仓库内洛雪音源，保存后统一同步并按脚本名去重。</span>' +
+        '<div class="actions"><button class="primary sm" data-act="lx-custom-add" type="button">添加并同步</button>' +
+        '<button class="ghost sm" data-act="lx-custom-toggle" type="button">收起</button></div></div>' +
+    '</div>';
+  const progressPercent = busy && progress.total ? Math.max(6, Math.round((Number(progress.done) || 0) / Number(progress.total) * 100)) : 0;
+
+  const subPanel =
+    '<div class="panel">' +
+      '<div class="panel-head">' +
+        '<div><div class="title-wrap"><h2>洛雪音源</h2>' + repoTags +
+          (busy ? '<span class="badge warn">处理中</span>' : '<span class="badge on">已启用</span>') + '</div></div>' +
+        '<div class="actions">' +
+          '<button class="ghost sm" data-act="lx-custom-toggle" type="button">自定义仓库</button>' +
+          '<button class="primary sm" data-act="lx-sync" type="button"' + (busy ? ' disabled' : '') + '>' + ico('sync') + (sub.syncing ? '同步中…' : '同步并检查') + '</button>' +
+          '<button class="sm" data-act="lx-check" type="button"' + (busy ? ' disabled' : '') + '>' + ico('check') + (sub.checking ? '检查中…' : '立即检查') + '</button>' +
+          (suppressedCount ? '<button class="ghost sm" data-act="lx-restore" type="button">恢复已移除（' + suppressedCount + '）</button>' : '') +
+        '</div>' +
+      '</div>' +
+      '<div class="sub-stats">' +
+        '<span class="stat ok">可用 <b>' + counts.healthy + '</b></span>' +
+        '<span class="stat warn">部分可用 <b>' + counts.degraded + '</b></span>' +
+        '<span class="stat warn">冷却中 <b>' + counts.cooldown + '</b></span>' +
+        '<span class="stat err">已禁用 <b>' + counts.disabled + '</b></span>' +
+        '<span class="stat">待检查 <b>' + counts.unchecked + '</b></span>' +
+        ((counts.merged + counts.skipped) ? '<span class="stat">托管/跳过 <b>' + (counts.merged + counts.skipped) + '</b></span>' : '') +
+        '<span class="sub-meta">上次同步 ' + esc(fmtTime(sub.lastSyncAt)) + ' · 上次检查 ' + esc(fmtTime(sub.lastHealthCheckAt)) +
+          ' · 当前音质 ' + esc(lxQualityModeLabel(sub.qualityMode || settings.quality || 'auto_best')) + '</span>' +
+      '</div>' +
+      repoStatusHtml +
+      customPanel +
+      '<details class="sub-note"><summary>检查说明</summary><p>仅手动点击「同步并检查」或「立即检查」时运行，不会后台定时巡检。按「平台 × 音质档位」用《我对缘分小心翼翼》实测真实格式与码率，结果写入可用音源并只收录可用项。运行期失败只写日志并换下一个，不会改写可用音源。</p></details>' +
+      (progressText ? '<div class="progress-line">' + esc(progressText) + '<div class="bar ' + (progress.total ? '' : 'live') + '"><span style="width:' + (progressPercent || 100) + '%"></span></div></div>' : '') +
+      (lastResult ? '<div class="inline-msg">最近同步：新增 ' + (lastResult.imported || 0) + ' · 更新 ' + (lastResult.updated || 0) +
+        ' · 未变 ' + (lastResult.skipped || 0) + (lastResult.duplicates ? ' · 去重 ' + lastResult.duplicates : '') +
+        (lastResult.unavailable ? ' · 仓库检测不可用 ' + lastResult.unavailable : '') + (removed.length ? ' · 移除 ' + removed.length : '') +
+        (failed.length ? ' · 失败 ' + failed.length : '') + '</div>' : '') +
+      (failedText ? '<div class="inline-msg err">' + esc(failedText) + '</div>' : '') +
+      (sub.lastError ? '<div class="inline-msg err">最近同步失败：' + esc(sub.lastError) + '</div>' : '') +
+    '</div>';
+
+  const filterDefs = [
+    ['all', '全部', scripts.length],
+    ['healthy', '可用', counts.healthy],
+    ['degraded', '部分可用', counts.degraded],
+    ['cooldown', '冷却中', counts.cooldown],
+    ['disabled', '已禁用', counts.disabled + counts.removed],
+    ['skipped', '已跳过', counts.merged + counts.skipped],
+    ['unchecked', '待检查', counts.unchecked],
+  ];
+  const filterOptions = filterDefs.map(([value, label, count]) =>
+    '<option value="' + value + '"' + (lxView.status === value ? ' selected' : '') + '>' + label + '（' + count + '）</option>').join('');
+
+  const rows = scripts.length
+    ? scripts.map((script, index) => {
+        const health = script.health;
+        const state = lxEffective(health, script);
+        const supported = Array.isArray(script.sources) ? script.sources : [];
+        const platforms = ['wy', 'tx'].filter((platform) => supported.includes(platform));
+        const checkedAt = !script.merged && health && health.checkedAt ? ' · 检查于 ' + esc(fmtTime(health.checkedAt)) : '';
+        const errText = health && health.error && health.enabled === false ? health.error : '';
+        const warnText = script.merged || script.autoSkipped
+          ? script.autoSkipReason
+          : (script.managedNote || (health && health.error && health.enabled !== false &&
+            (health.status === 'degraded' || health.status === 'cooldown') ? health.error : ''));
+        const diagnostic = errText || warnText || '';
+        const enableBtn = health && health.enabled === false && health.status !== 'removed'
+          ? '<button class="ghost sm" data-act="lx-enable" data-name="' + esc(script.name) + '" type="button"' + (busy ? ' disabled' : '') + '>重新启用</button>'
+          : '';
+        const evalDisabled = script.merged || script.autoSkipped;
+        const searchText = (script.name + ' ' + (script.infoName || '') + ' ' + supported.join(' ')).toLowerCase();
+        return '<article class="source-row lx-row" draggable="true" data-name="' + esc(script.name) + '" data-state="' + lxFilterState(state) + '" data-search="' + esc(searchText) + '">' +
+          '<div class="source-main"><div class="source-rank"><span class="drag" title="拖动排序">' + ico('grip') + '</span><b>' + String(index + 1).padStart(2, '0') + '</b></div>' +
+          '<div class="grow"><div class="source-title-line"><strong>' + esc(script.name) + '</strong>' +
+            (script.subscription ? '<span class="tag">订阅</span>' : '') +
+            (script.multiBackend ? '<span class="tag" title="内部检测到多后端定义，回落默认后置">多后端</span>' : '') +
+            lxBadge(script, sub) +
+            '<span class="source-actions">' +
+              '<button class="ghost sm" data-act="eval-source" data-name="' + esc(script.name) + '" type="button"' + (evalDisabled ? ' disabled' : '') + '>' + ico('evaluate') + '评测</button>' +
+              enableBtn +
+              '<button class="ghost sm icon" data-act="lx-move" data-dir="up" data-name="' + esc(script.name) + '" type="button" title="上移"' + (index === 0 ? ' disabled' : '') + '>' + ico('up') + '</button>' +
+              '<button class="ghost sm icon" data-act="lx-move" data-dir="down" data-name="' + esc(script.name) + '" type="button" title="下移"' + (index === scripts.length - 1 ? ' disabled' : '') + '>' + ico('down') + '</button>' +
+              '<button class="ghost sm icon" data-act="lx-remove" data-name="' + esc(script.name) + '" type="button" title="删除音源" aria-label="删除 ' + esc(script.name) + '">' + ico('trash') + '</button>' +
+            '</span></div>' +
+            '<div class="source-meta">支持 ' + esc(supported.join(' / ') || '—') + checkedAt + '</div>' +
+            (script.merged
+              ? '<div class="merged-note">' + esc(script.autoSkipReason || '内嵌子源已由独立音源托管，已跳过重复调用') + '</div>'
+              : capRowsHtml(platforms, health, script.name)) +
+            (diagnostic ? '<details class="diag ' + (errText ? 'diag-err' : '') + '"><summary>' + esc(truncate(diagnostic, 110)) + '</summary><div class="diag-body">' + esc(diagnostic) + '</div></details>' : '') +
+          '</div></div></article>';
+      }).join('')
+    : '<div class="empty">还没有导入音源。点击右上角「导入音源」或先同步订阅。</div>';
+
+  const listPanel =
+    '<div class="panel">' +
+      '<div class="panel-head">' +
+        '<div><div class="title-wrap"><h2>音源列表</h2><span class="meta">拖动或点 ↑ ↓ 调整同优先级参考顺序；自动模式按可用音源排行，多后端后置</span></div></div>' +
+        '<button class="ghost sm" data-act="lx-import-toggle" type="button">' + ico('upload') + '<span id="lx-import-toggle-label">' + (lxView.importOpen ? '收起导入' : '导入音源') + '</span></button>' +
+      '</div>' +
+      '<div class="import-panel ' + (lxView.importOpen ? 'show' : '') + '" id="lx-import-panel">' +
+        '<div class="import-grid">' +
+          '<label class="import-field"><span>音源名称</span><input type="text" id="lx-name" placeholder="例如 星海音乐源" autocomplete="off"></label>' +
+          '<label class="import-field"><span>网络地址（与文件二选一）</span><input type="text" id="lx-url" placeholder="https://example.com/source.js" autocomplete="off"></label>' +
+          '<label class="import-field"><span>或本地 .js 文件</span><input type="file" id="lx-file" accept=".js,text/javascript"></label>' +
+        '</div>' +
+        '<div class="import-foot"><span class="hint">导入后自动检查可用性，无需重载播放器。</span>' +
+          '<div class="actions"><button class="ghost sm" data-act="lx-import-toggle" type="button">收起</button><button class="primary sm" data-act="lx-import" type="button">' + ico('upload') + '导入</button></div></div>' +
+      '</div>' +
+      '<div class="toolbar">' +
+        '<div class="search-field">' + ico('search') + '<input type="text" id="lx-filter-q" placeholder="筛选音源名称或平台" value="' + esc(lxView.query) + '" autocomplete="off"></div>' +
+        '<select id="lx-filter-state" aria-label="按状态筛选">' + filterOptions + '</select>' +
+      '</div>' +
+      '<div class="source-list" id="lx-list">' + rows + '</div>' +
+      (scripts.length ? '<div class="empty" id="lx-empty-filter" hidden>没有匹配当前筛选条件的音源</div>' : '') +
+    '</div>';
+  return subPanel + sourceAccessPanel(scripts, settings, lx) + routeTableHtml(lx.health) + listPanel;
+}
+
+function applyLxFilter() {
+  const rows = $$('#lx-list .lx-row');
+  const stateSelect = $('#lx-filter-state');
+  if (stateSelect && stateSelect.value !== lxView.status) stateSelect.value = lxView.status;
+  if (!rows.length) return;
+  const query = lxView.query.trim().toLowerCase();
+  let visible = 0;
+  for (const row of rows) {
+    const matchQuery = !query || (row.dataset.search || '').includes(query);
+    const matchState = lxView.status === 'all' || row.dataset.state === lxView.status;
+    const show = matchQuery && matchState;
+    row.hidden = !show;
+    if (show) visible++;
+  }
+  const empty = $('#lx-empty-filter');
+  if (empty) empty.hidden = visible > 0;
+}
+
+function settingRow(label, help, control) {
+  return '<div class="setting"><div class="label"><div>' + esc(label) + '</div>' + (help ? '<div class="help">' + esc(help) + '</div>' : '') + '</div>' + control + '</div>';
+}
+
+function settingsBlock(settings) {
+  let html = '';
+  const platform = settings.activeProvider === 'qq' ? 'qq' : 'netease';
+  html += settingRow('使用平台',
+    '切换首页发现、音乐库与自动搜索使用的平台；在插件设置里改立即生效，在这里改需要重载插件',
+    '<select data-set="activeProvider">' +
+      [['netease', '网易云'], ['qq', 'QQ音乐']].map(([value, label]) =>
+        '<option value="' + value + '"' + (platform === value ? ' selected' : '') + '>' + label + '</option>').join('') + '</select>');
+  const searchMode = ['auto', 'alternate', 'netease', 'qq'].includes(settings.searchMode) ? settings.searchMode : 'auto';
+  html += settingRow('搜索设置',
+    '自动：只搜索使用平台选中的平台；交替排序：同时搜索两平台并标明平台交替排列；仅平台：只返回对应平台结果。在插件设置里改立即生效，在这里改需要重载插件',
+    '<select data-set="searchMode">' +
+      [['auto', '自动'], ['alternate', '交替排序'], ['netease', '仅网易云'], ['qq', '仅QQ音乐']].map(([value, label]) =>
+        '<option value="' + value + '"' + (searchMode === value ? ' selected' : '') + '>' + label + '</option>').join('') + '</select>');
+  const quality = lxQualityMode(settings.quality || settings['qq:quality'] || settings['netease:quality'] || 'auto_best');
+  html += settingRow('音质',
+    '两个音源共用；自动档的官方取址并发请求三档并取最高可用，洛雪按三档全通组→两档全通组→128k 依次回落；固定档位只走对应档位的可用音源、失败后不再降级。在插件设置里改立即生效，在这里改需要重载插件',
+    '<select data-set="quality">' +
+      [['auto_best', '自动'], ['lossless', '无损'], ['high', '高音质 320k'], ['standard', '标准 128k']].map(([value, label]) =>
+        '<option value="' + value + '"' + (quality === value ? ' selected' : '') + '>' + label + '</option>').join('') + '</select>');
+  const fallbackOn = settings.fallback !== false && settings.fallback !== 'false' && settings.fallback !== '0';
+  html += settingRow('洛雪音源', '官方拿不到音频时，用导入的洛雪音源取址',
+    '<select data-set="fallback">' +
+      '<option value="false"' + (!fallbackOn ? ' selected' : '') + '>关闭</option>' +
+      '<option value="true"' + (fallbackOn ? ' selected' : '') + '>开启</option></select>');
+  return html;
+}
+
+function renderSystemInfo(data) {
+  const box = $('#sys-info');
+  if (!box) return;
+  if (!data) { box.innerHTML = ''; return; }
+  box.innerHTML =
+    '<dt>插件版本</dt><dd>v' + esc(data.version || '—') + '</dd>' +
+    '<dt>插件目录</dt><dd><code>' + esc(data.pluginDir || '—') + '</code></dd>' +
+    '<dt>数据目录</dt><dd><code>' + esc(data.dataDir || '—') + '</code></dd>';
+}
+
+function qrBlock(provider) {
+  if (!provider.prompt || !provider.prompt.qr) return '';
+  const text = provider.prompt.qr;
   const src = text.startsWith('data:')
     ? text
     : 'https://api.qrserver.com/v1/create-qr-code/?size=180x180&margin=8&data=' + encodeURIComponent(text);
-  return '<div class="qr show">' +
-    '<img src="' + esc(src) + '" alt="登录二维码" width="180" height="180">' +
-    '<div class="tip">' + esc(p.prompt.text || '请用手机 App 扫码') + '</div></div>';
-}
-
-function accountList(p) {
-  // 只有一个账号时也显示：否则用户不知道自己有哪些账号、也无法删除
-  if (!p.accounts || p.accounts.length === 0) return '';
-  const rows = p.accounts.map((a) => {
-    const avatar = a.imageUrl ? '<img src="' + esc(a.imageUrl) + '" alt="">' : esc((a.name || '?').slice(0, 1));
-    const tag = (a.active ? '<span class="badge on">当前</span>' : '') +
-      (a.invalid ? '<span class="badge err">登录已失效</span>' : '');
-    const btn = a.active ? '' : '<button data-act="switch" data-id="' + esc(a.id) + '">切换</button>';
-    // 失效的账号只剩个名字，重新登录一次（同一个帐号）就会覆盖掉旧凭据、标记自动清除
-    const hint = a.invalid ? ' · 凭据已过期，重新登录这个帐号即可恢复' : '';
-    return '<div class="acc">' +
-      '<div class="avatar sm">' + avatar + '</div>' +
-      '<div class="grow"><div class="name">' + esc(a.name) + tag + '</div>' +
-      '<div class="meta">' + esc(loginTypeLabel(a.loginType)) + ' · ID ' + esc(a.id) + esc(hint) + '</div></div>' +
-      btn +
-      '<button data-act="remove-acc" data-id="' + esc(a.id) + '" title="删除这个账号">删</button>' +
-    '</div>';
-  }).join('');
-  return '<div class="acc-list"><div class="acc-title">已保存的账号' +
-    '<button data-act="verify-acc" style="margin-left:8px;padding:2px 8px;font-size:12px">检查登录状态</button>' +
-    '</div>' + rows + '</div>';
+  return '<div class="qr show"><img src="' + esc(src) + '" alt="登录二维码" width="164" height="164">' +
+    '<div class="tip">' + esc(provider.prompt.text || '请用手机 App 扫码') + '</div></div>';
 }
 
 function loginTypeLabel(type) {
   return ({ 1: '微信登录', 2: 'QQ 登录', 6: 'QQ 音乐 App' })[type] || '未知方式';
 }
 
-function providerCard(p) {
-  const badge = p.loggedIn
-    ? '<span class="badge on">已登录</span>'
-    : (p.login && p.login.status === 'error' ? '<span class="badge err">出错</span>' : '<span class="badge off">未登录</span>');
-  const avatar = p.account && p.account.imageUrl
-    ? '<img src="' + esc(p.account.imageUrl) + '" alt="">'
-    : esc((p.label || '?').slice(0, 1));
-  const busy = p.login && p.login.status === 'pending';
-
-  // 登录入口始终保留：已登录也能继续加账号，登录和切换是两件事
-  let buttons;
-  if (busy) {
-    buttons = '<button data-act="cancel" data-p="' + p.name + '">取消登录</button>';
-  } else if (p.name === 'qq') {
-    buttons =
-      '<button class="primary" data-act="login" data-p="qq" data-mode="wechat">' +
-        (p.loggedIn ? '再加微信账号' : '微信扫码') + '</button>' +
-      '<button data-act="login" data-p="qq" data-mode="qq">' +
-        (p.loggedIn ? '再加 QQ 账号' : 'QQ 扫码') + '</button>' +
-      '<button data-act="cookie">手动 Cookie</button>' +
-      (p.loggedIn
-        ? '<button class="primary" data-act="use-provider" data-p="' + p.name + '">' +
-            (p.active ? '当前使用中' : '使用这个平台') + '</button>' +
-          '<button data-act="logout" data-p="' + p.name + '">退出当前</button>'
-        : '');
-  } else {
-    buttons = p.loggedIn
-      ? '<button class="primary" data-act="use-provider" data-p="' + p.name + '">' +
-          (p.active ? '当前使用中' : '使用这个平台') + '</button>' +
-        '<button data-act="logout" data-p="' + p.name + '">退出当前</button>'
-      : '<button class="primary" data-act="login" data-p="' + p.name + '">登录</button>';
-  }
-
-  const msg = p.login && p.login.message ? '<div class="meta">' + esc(p.login.message) + '</div>' : '';
-  const err = p.error ? '<div class="err">' + esc(p.error) + '</div>' : '';
-  const form = p.name === 'qq' ? cookieForm() : '';
-  // 二维码单独放在一个有 id 的容器里，refresh 时只换这块内容，
-  // 不触发整张卡片重绘（否则扫码期间表单会被反复冲掉）
-  const qr = '<div id="qr-' + p.name + '">' + qrBlock(p) + '</div>';
-  // 上下两段：上面是身份，下面是操作。按钮多的时候不再挤压标题
-  return '<div class="card">' +
-    '<div class="row">' +
-      '<div class="avatar">' + avatar + '</div>' +
-      '<div class="grow">' +
-        '<div class="name">' + esc(p.label) + badge + '</div>' +
-        '<div class="meta">' + (p.account ? esc(p.account.name) : '未登录') + '</div>' +
-        msg +
-      '</div>' +
-    '</div>' +
-    '<div class="btn-row">' + buttons + '</div>' +
-    err + qr + form + accountList(p) +
-  '</div>';
+function accountList(provider) {
+  if (!provider.accounts || provider.accounts.length === 0) return '';
+  const rows = provider.accounts.map((account) => {
+    const avatar = account.imageUrl ? '<img src="' + esc(account.imageUrl) + '" alt="">' : esc((account.name || '?').slice(0, 1));
+    const tags = (account.active ? '<span class="badge on">当前</span>' : '') + (account.invalid ? '<span class="badge err">已失效</span>' : '');
+    const switchBtn = account.active ? '' : '<button class="ghost sm" data-act="switch" data-id="' + esc(account.id) + '" type="button">切换</button>';
+    const hint = account.invalid ? ' · 凭据已过期，重新登录即可恢复' : '';
+    return '<div class="acc"><div class="avatar sm">' + avatar + '</div>' +
+      '<div class="grow"><div class="name">' + esc(account.name) + tags + '</div>' +
+      '<div class="meta">' + esc(loginTypeLabel(account.loginType)) + ' · ID ' + esc(account.id) + esc(hint) + '</div></div>' +
+      switchBtn + '<button class="ghost sm" data-act="remove-acc" data-id="' + esc(account.id) + '" type="button">删除</button></div>';
+  }).join('');
+  return '<div class="acc-list"><div class="acc-title">已保存的账号' +
+    '<button class="ghost sm" data-act="verify-acc" type="button">检查登录状态</button></div>' + rows + '</div>';
 }
 
 function cookieForm() {
   return '<div class="qr" id="cookie-form">' +
     '<div class="cf-title">手动填写 Cookie</div>' +
-    '<div class="cf-row"><label>账号 ID</label><input type="text" id="cf-uin" placeholder="qqmusic_uin 或 wxuin，纯数字" autocomplete="off"></div>' +
+    '<div class="cf-row"><label>账号 ID</label><input type="text" id="cf-uin" placeholder="qqmusic_uin 或 wxuin" autocomplete="off"></div>' +
     '<div class="cf-row"><label>登录凭据</label><input type="password" id="cf-key" placeholder="qqmusic_key" autocomplete="off"></div>' +
-    '<div class="cf-hint">浏览器登录 y.qq.com 后，F12 → Application → Cookies 里能拿到这两个值。' +
-    '凭据会明文保存在插件数据目录。</div>' +
-    '<div class="cf-actions"><button class="primary" data-act="cookie-submit">登录</button>' +
-    '<button data-act="cookie-close">取消</button></div>' +
-  '</div>';
+    '<div class="cf-hint">浏览器登录 y.qq.com 后，从 Cookies 里复制这两个值；凭据会明文保存在插件数据目录。</div>' +
+    '<div class="cf-actions"><button class="primary sm" data-act="cookie-submit" type="button">登录</button>' +
+    '<button class="ghost sm" data-act="cookie-close" type="button">取消</button></div></div>';
 }
 
-function settingRow(key, label, help, control) {
-  return '<div class="setting"><div class="label"><div>' + esc(label) + '</div>' +
-    (help ? '<div class="help">' + esc(help) + '</div>' : '') + '</div>' + control + '</div>';
+function providerCard(provider) {
+  const badge = provider.loggedIn
+    ? '<span class="badge on">已登录</span>'
+    : (provider.login && provider.login.status === 'error' ? '<span class="badge err">出错</span>' : '<span class="badge off">未登录</span>');
+  const avatar = provider.account && provider.account.imageUrl
+    ? '<img src="' + esc(provider.account.imageUrl) + '" alt="">'
+    : esc((provider.label || '?').slice(0, 1));
+  const busy = provider.login && provider.login.status === 'pending';
+  let buttons;
+  if (busy) {
+    buttons = '<button class="danger" data-act="cancel" data-p="' + provider.name + '" type="button">取消登录</button>';
+  } else if (provider.name === 'qq') {
+    buttons =
+      '<button class="primary" data-act="login" data-p="qq" data-mode="wechat" type="button">' + (provider.loggedIn ? '再加微信账号' : '微信扫码') + '</button>' +
+      '<button data-act="login" data-p="qq" data-mode="qq" type="button">' + (provider.loggedIn ? '再加 QQ 账号' : 'QQ 扫码') + '</button>' +
+      '<button data-act="cookie" type="button">手动 Cookie</button>' +
+      (provider.loggedIn
+        ? '<button class="' + (provider.active ? 'ghost' : 'primary') + '" data-act="use-provider" data-p="' + provider.name + '" data-current="' + (provider.active ? '1' : '0') + '" type="button">' +
+            (provider.active ? '当前使用中' : '使用这个平台') + '</button>' +
+          '<button class="ghost" data-act="logout" data-p="' + provider.name + '" type="button">退出当前</button>'
+        : '');
+  } else {
+    buttons = provider.loggedIn
+      ? '<button class="' + (provider.active ? 'ghost' : 'primary') + '" data-act="use-provider" data-p="' + provider.name + '" data-current="' + (provider.active ? '1' : '0') + '" type="button">' +
+          (provider.active ? '当前使用中' : '使用这个平台') + '</button>' +
+        '<button class="ghost" data-act="logout" data-p="' + provider.name + '" type="button">退出当前</button>'
+      : '<button class="primary" data-act="login" data-p="' + provider.name + '" type="button">登录</button>';
+  }
+  const msg = provider.login && provider.login.message ? '<div class="meta">' + esc(provider.login.message) + '</div>' : '';
+  const err = provider.error ? '<div class="inline-msg err">' + esc(provider.error) + '</div>' : '';
+  const form = provider.name === 'qq' ? cookieForm() : '';
+  const qr = '<div id="qr-' + provider.name + '">' + qrBlock(provider) + '</div>';
+  return '<div class="card provider-card"><div class="row"><div class="avatar">' + avatar + '</div>' +
+    '<div class="grow"><div class="name">' + esc(provider.label) + badge + (provider.active ? '<span class="tag">当前平台</span>' : '') + '</div>' +
+    '<div class="meta">' + esc(provider.account ? provider.account.name : '未登录') + '</div>' + msg + '</div></div>' +
+    '<div class="btn-row">' + buttons + '</div>' + err + qr + form + accountList(provider) + '</div>';
 }
 
-function luoxueBlock(scripts) {
-  const rows = scripts.length
-    ? scripts.map((s, i) =>
-        '<div class="acc lx-row" draggable="true" data-name="' + esc(s.name) + '">' +
-        '<span class="rank">' + (i + 1) + '</span>' +
-        '<div class="grow"><div class="name">' + esc(s.name) + '</div>' +
-        '<div class="meta">支持 ' + esc((s.sources || []).join(' / ')) + '</div></div>' +
-        '<span class="drag">⋮⋮</span>' +
-        '<button data-act="lx-remove" data-name="' + esc(s.name) + '">删</button></div>').join('')
-    : '<div class="hint" style="margin:0">还没有导入音源</div>';
-  return '<div class="card"><div class="row" style="margin-bottom:6px"><strong>洛雪音源导入</strong></div>' +
-    rows +
-    '<div class="cf-row" style="margin-top:12px"><label>名字</label><input type="text" id="lx-name" placeholder="例如 星海音乐源" autocomplete="off"></div>' +
-    '<div class="cf-row"><label>网络地址</label><input type="text" id="lx-url" placeholder="https://example.com/source.js" autocomplete="off"></div>' +
-    '<div class="cf-row"><label>或文件</label><input type="file" id="lx-file" accept=".js,text/javascript"></div>' +
-    (scripts.length > 1 ? '<div class="cf-hint">拖动排序：序号 1 的音源最先被尝试，灰歌回落时按这个顺序逐个试。</div>' : '') +
-    '<div class="cf-hint">填网络地址或选本地文件，二选一。需要是洛雪音乐（lx-music）格式的 .js 音源。</div>' +
-    '<div class="cf-actions"><button class="primary" data-act="lx-import">导入</button></div>' +
-  '</div>';
+const evalState = {
+  platform: 'tx',
+  provider: 'qq',
+  query: '',
+  searching: false,
+  searchAttempted: false,
+  searchError: '',
+  searchSeq: 0,
+  searchResults: [],
+  trackMap: new Map(),
+  samples: [],
+  selectedTrack: null,
+  qualities: new Set(),
+  qualitiesInitialized: false,
+  sourcesTouched: false,
+  selectedSources: new Set(),
+  sourceSig: '',
+  job: null,
+  pollTimer: null,
+  pollFailures: 0,
+  starting: false,
+  detail: null,
+};
+
+function lxPlatformsLabel(sources) {
+  const names = { wy: '网易', tx: 'QQ', kw: '酷我', kg: '酷狗', mg: '咪咕' };
+  return (Array.isArray(sources) ? sources : []).map((item) => names[item] || String(item).toUpperCase()).join(' / ');
 }
 
-function settingsBlock(s) {
-  let html = '';
-  // 音质是全局项：插件设置的 quality 优先，老版本按平台存的也认
-  const q = s.quality || s['qq:quality'] || s['netease:quality'] || 'hires';
-  html += settingRow('quality', '音质',
-    '两个音源共用这一项，默认最好音质；在插件设置里改立即生效，在这里改需要重载插件（或重启 YesPlayMusic）',
-    '<select data-set="quality">' +
-      [['hires', '最好音质（无损 / Hi-Res）'], ['lossless', '无损'], ['high', '高音质 320k'], ['standard', '标准 128k']].map(([v, l]) =>
-        '<option value="' + v + '"' + (q === v ? ' selected' : '') + '>' + l + '</option>').join('') +
-    '</select>');
-
-  html += settingRow('fallback', '洛雪音源',
-    '官方拿不到音频时，用导入的洛雪音源取址',
-    '<select data-set="fallback">' +
-      '<option value=""' + (s.fallback !== 'true' ? ' selected' : '') + '>关闭</option>' +
-      '<option value="true"' + (s.fallback === 'true' ? ' selected' : '') + '>开启</option>' +
-    '</select>');
-  return html;
+function evalSourceEntries() {
+  const scripts = lastLx && Array.isArray(lastLx.scripts) ? lastLx.scripts : [];
+  return scripts.filter((script) =>
+    !script.merged && !script.autoSkipped &&
+    (!script.health || script.health.status !== 'removed') &&
+    Array.isArray(script.sources) && script.sources.includes(evalState.platform));
 }
 
-/**
- * 用户正在操作时不要重绘：输入框里的内容、选好的文件、展开的表单
- * 都会被 innerHTML 覆盖掉，看起来就像「自己变回去了」。
- */
+function renderEvalPlatform() {
+  $$('[data-eval-platform]').forEach((btn) => btn.classList.toggle('active', btn.dataset.evalPlatform === evalState.platform));
+}
+
+function renderEvalSamples() {
+  const box = $('#eval-samples');
+  if (!box) return;
+  const list = evalState.samples.filter((sample) => sample.platform === evalState.platform);
+  if (!list.length) { box.innerHTML = '<span class="muted">暂无内置样曲</span>'; return; }
+  box.innerHTML = list.map((sample) => {
+    const active = evalState.selectedTrack && evalState.selectedTrack.key === sample.key;
+    return '<button class="sample-btn ' + (active ? 'active' : '') + '" data-act="eval-sample" data-key="' + esc(sample.key) + '" type="button">' +
+      esc(sample.title) + ' <span>' + esc(sample.artist) + '</span></button>';
+  }).join('');
+}
+
+function renderEvalSelected() {
+  const box = $('#eval-selected');
+  if (!box) return;
+  const track = evalState.selectedTrack;
+  if (!track) { box.innerHTML = ''; return; }
+  const platformName = track.platform === 'tx' ? 'QQ 音乐 · tx' : '网易云 · wy';
+  box.innerHTML = '<div class="selected-track"><span class="selected-cover">' + ico('music') + '</span>' +
+    '<div class="grow"><div class="selected-title">' + esc(track.title) + '</div>' +
+    '<div class="selected-meta">' + esc(track.artist || '未知歌手') + (track.album ? ' · ' + esc(track.album) : '') + ' · ' +
+      esc(platformName) + ' · ' + fmtDur(track.durationSec) + ' · ID ' + esc(track.id) + '</div></div>' +
+    '<button class="ghost sm" data-act="eval-clear-track" type="button">更换</button></div>';
+}
+
+function renderEvalSearchButton() {
+  const btn = $('#btn-eval-search');
+  if (!btn) return;
+  btn.disabled = evalState.searching;
+  btn.textContent = evalState.searching ? '搜索中…' : '搜索';
+}
+
+function renderEvalSearchResults() {
+  const box = $('#eval-search-results');
+  if (!box) return;
+  if (evalState.searching) { box.innerHTML = '<div class="search-message">正在搜索歌曲…</div>'; return; }
+  if (evalState.searchError) { box.innerHTML = '<div class="search-message error">' + esc(evalState.searchError) + '</div>'; return; }
+  if (!evalState.searchAttempted) { box.innerHTML = ''; return; }
+  if (!evalState.searchResults.length) { box.innerHTML = '<div class="search-message">没有搜索到歌曲，试试只输入歌名或歌手。</div>'; return; }
+  box.innerHTML = evalState.searchResults.map((track) =>
+    '<button class="track-item" data-act="eval-pick" data-key="' + esc(track.key) + '" type="button">' +
+      '<span class="track-ico">' + ico('music') + '</span>' +
+      '<span class="track-main"><span class="track-title">' + esc(track.title) + '</span>' +
+      '<span class="track-meta">' + esc(track.artist) + (track.album ? ' · ' + esc(track.album) : '') + ' · ID ' + esc(track.id) + '</span></span>' +
+      '<span class="track-dur">' + fmtDur(track.durationSec) + '</span></button>').join('');
+}
+
+function renderEvalSources() {
+  const box = $('#eval-sources');
+  if (!box) return;
+  const entries = evalSourceEntries();
+  if (!entries.length) {
+    box.innerHTML = '<div class="empty">当前平台没有可评测音源</div>';
+    return;
+  }
+  box.innerHTML = entries.map((script) => {
+    const health = script.health;
+    const stateKey = lxEffective(health, script);
+    const state = ({
+      removed: '已下架', untested: '待检查', disabled: '已禁用', cooldown: '冷却中',
+      degraded: '部分可用', healthy: '可用',
+    })[stateKey] || '待检查';
+    const checked = evalState.selectedSources.has(script.name);
+    return '<label class="check-chip"><input type="checkbox" data-eval-source value="' + esc(script.name) + '"' + (checked ? ' checked' : '') + '>' +
+      '<span class="check-text"><span class="check-name">' + esc(script.name) + (script.multiBackend ? '<span class="tag">多后端</span>' : '') + '</span>' +
+      '<small>' + esc(lxPlatformsLabel(script.sources)) + ' · ' + esc(state) + '</small></span></label>';
+  }).join('');
+}
+
+function renderEvalControls() {
+  const estimate = $('#eval-estimate');
+  const startBtn = $('#btn-eval-start');
+  const cancelBtn = $('#btn-eval-cancel');
+  if (!estimate || !startBtn || !cancelBtn) return;
+  const running = Boolean(evalState.job && evalState.job.status === 'running');
+  const entries = evalSourceEntries();
+  const selectedSources = entries.filter((entry) => evalState.selectedSources.has(entry.name));
+  const qualities = CORE_QUALITIES.filter((quality) => evalState.qualities.has(quality));
+  if (!evalState.selectedTrack) estimate.textContent = '请先选择评测歌曲。';
+  else if (!qualities.length) estimate.textContent = '请至少选择一个音质档位。';
+  else if (!selectedSources.length) estimate.textContent = '请至少选择一个评测音源。';
+  else {
+    estimate.textContent = '串行评测 ' + selectedSources.length + ' 个音源 × ' + qualities.length + ' 个档位，共 ' +
+      (selectedSources.length * qualities.length) + ' 步（' + qualities.map(lxQualityLabel).join(' / ') + '）。单步最长约 8 秒。';
+  }
+  startBtn.disabled = running || evalState.starting || !evalState.selectedTrack || !qualities.length || !selectedSources.length;
+  startBtn.textContent = evalState.starting ? '提交中…' : running ? '评测中…' : '开始评测';
+  cancelBtn.hidden = !running;
+  cancelBtn.disabled = Boolean(evalState.job && evalState.job.cancelRequested);
+  cancelBtn.textContent = evalState.job && evalState.job.cancelRequested ? '正在停止…' : '停止评测';
+}
+
+function syncEvalSources(force = false) {
+  if (!lastLx) return;
+  if (!evalState.qualitiesInitialized) {
+    const mode = lxQualityMode(lastLx.subscription && lastLx.subscription.qualityMode);
+    if (mode === 'auto_best') {
+      for (const quality of CORE_QUALITIES) evalState.qualities.add(quality);
+    } else {
+      const target = String(lastLx.subscription && lastLx.subscription.targetQuality || 'flac');
+      evalState.qualities.add(CORE_QUALITIES.includes(target) ? target : 'flac');
+    }
+    evalState.qualitiesInitialized = true;
+    $$('.eval-quality').forEach((input) => { input.checked = evalState.qualities.has(input.value); });
+  }
+  const entries = evalSourceEntries();
+  const names = entries.map((entry) => entry.name);
+  if (!evalState.sourcesTouched) {
+    const enabledNames = entries.filter((entry) => !(entry.health && entry.health.enabled === false)).map((entry) => entry.name);
+    evalState.selectedSources = new Set(enabledNames.length ? enabledNames : names);
+  } else {
+    evalState.selectedSources = new Set([...evalState.selectedSources].filter((name) => names.includes(name)));
+  }
+  const sig = evalState.platform + '|' + JSON.stringify(entries.map((entry) => [
+    entry.name, entry.multiBackend ? 1 : 0, entry.health && entry.health.enabled,
+    entry.health && entry.health.status, entry.sources,
+  ]));
+  if (force || sig !== evalState.sourceSig) {
+    evalState.sourceSig = sig;
+    renderEvalSources();
+  }
+  renderEvalControls();
+}
+
+function setEvalPlatform(platform) {
+  if (!['tx', 'wy'].includes(platform) || platform === evalState.platform) return;
+  evalState.platform = platform;
+  evalState.provider = platform === 'tx' ? 'qq' : 'netease';
+  evalState.searchResults = [];
+  evalState.searchError = '';
+  evalState.searchAttempted = false;
+  evalState.searching = false;
+  evalState.searchSeq++;
+  if (evalState.selectedTrack && evalState.selectedTrack.platform !== platform) evalState.selectedTrack = null;
+  evalState.sourcesTouched = false;
+  evalState.sourceSig = '';
+  renderEvalPlatform();
+  renderEvalSamples();
+  renderEvalSelected();
+  renderEvalSearchButton();
+  renderEvalSearchResults();
+  syncEvalSources(true);
+}
+
+function pickEvalTrack(key) {
+  const track = evalState.trackMap.get(key) ||
+    evalState.samples.find((sample) => sample.key === key) ||
+    evalState.searchResults.find((item) => item.key === key);
+  if (!track) return;
+  if (track.platform && track.platform !== evalState.platform) {
+    evalState.platform = track.platform;
+    evalState.provider = track.platform === 'tx' ? 'qq' : 'netease';
+    evalState.sourcesTouched = false;
+    evalState.sourceSig = '';
+    evalState.searchResults = [];
+    evalState.searchError = '';
+    evalState.searchAttempted = false;
+    evalState.searching = false;
+    evalState.searchSeq++;
+    renderEvalPlatform();
+    renderEvalSamples();
+    renderEvalSearchButton();
+    syncEvalSources(true);
+  }
+  evalState.selectedTrack = track;
+  evalState.searchResults = [];
+  evalState.searchError = '';
+  evalState.searchAttempted = false;
+  renderEvalSelected();
+  renderEvalSearchResults();
+  renderEvalSamples();
+  renderEvalControls();
+}
+
+async function searchEvaluation() {
+  const input = $('#eval-query');
+  const query = input ? input.value.trim() : '';
+  evalState.query = query;
+  if (!query) { toast('请输入歌名或歌手'); if (input) input.focus(); return; }
+  const seq = ++evalState.searchSeq;
+  evalState.searching = true;
+  evalState.searchAttempted = true;
+  evalState.searchError = '';
+  evalState.searchResults = [];
+  renderEvalSearchButton();
+  renderEvalSearchResults();
+  try {
+    const data = await api('/api/evaluate/search?provider=' + encodeURIComponent(evalState.provider) + '&q=' + encodeURIComponent(query));
+    if (seq !== evalState.searchSeq) return;
+    evalState.searchResults = Array.isArray(data.tracks) ? data.tracks : [];
+    for (const track of evalState.searchResults) evalState.trackMap.set(track.key, track);
+  } catch (err) {
+    if (seq === evalState.searchSeq) evalState.searchError = '搜索失败：' + (err && err.message ? err.message : String(err));
+  } finally {
+    if (seq === evalState.searchSeq) {
+      evalState.searching = false;
+      renderEvalSearchButton();
+      renderEvalSearchResults();
+    }
+  }
+}
+
+function selectEvalSources(mode) {
+  const entries = evalSourceEntries();
+  evalState.sourcesTouched = true;
+  if (mode === 'none') evalState.selectedSources = new Set();
+  else if (mode === 'enabled') evalState.selectedSources = new Set(entries.filter((entry) => !(entry.health && entry.health.enabled === false)).map((entry) => entry.name));
+  else evalState.selectedSources = new Set(entries.map((entry) => entry.name));
+  renderEvalSources();
+  renderEvalControls();
+}
+
+function evalCellView(cell, quality, running) {
+  const label = lxQualityLabel(quality);
+  if (!cell) return { cls: 'pending', mark: '…', main: running ? '等待' : '未测', detail: '—', foot: '', tip: label + '：尚未评测' };
+  let cls = 'err';
+  let mark = '✕';
+  let main = '失败';
+  let detail = cell.reason || cell.error || '未返回可用音频';
+  if (cell.ok) {
+    cls = 'ok'; mark = '✓'; main = '达标'; detail = cell.actualLabel || lxQualityLabel(cell.actualType || quality);
+  } else if (cell.state === 'cooldown') {
+    cls = 'warn'; mark = '◷'; main = '冷却中'; detail = cell.reason || '音源限流或冷却中，稍后重试';
+  } else if (cell.state === 'near') {
+    cls = 'warn'; mark = '≈'; main = '低于目标'; detail = cell.actualLabel || cell.reason || '仅 16bit 无损';
+  } else if (cell.state === 'incapable') {
+    cls = 'err'; mark = '✕'; main = cell.status === 'trial_clip' ? '试听/截断' : '实测低档'; detail = cell.actualLabel || cell.reason || '不可用';
+  } else if (cell.state === 'timeout') {
+    cls = 'err'; mark = '✕'; main = '超时'; detail = cell.reason || '请求超时';
+  }
+  const foot = fmtMs(cell.elapsedMs || 0) + (cell.host ? ' · ' + cell.host : '');
+  return { cls, mark, main, detail, foot, tip: [label + '：' + main, detail, foot, cell.httpStatus ? 'HTTP ' + cell.httpStatus : ''].filter(Boolean).join(' · ') };
+}
+
+async function copyPlainText(value) {
+  const text = String(value ?? '');
+  if (!text) return false;
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch (_) { /* 使用下面的兼容方案 */ }
+  try {
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.left = '-9999px';
+    document.body.appendChild(area);
+    area.focus();
+    area.select();
+    const ok = document.execCommand('copy');
+    area.remove();
+    return ok;
+  } catch (_) {
+    return false;
+  }
+}
+
+function closeEvalDetail() {
+  const modal = $('#eval-detail-modal');
+  if (modal) modal.hidden = true;
+  evalState.detail = null;
+}
+
+function evalDetailField(label, value, field = '', options = {}) {
+  const text = String(value ?? '').trim();
+  if (!text) return '';
+  const copyBtn = field
+    ? '<button class="ghost sm" data-act="eval-copy-field" data-field="' + esc(field) + '"' +
+      (options.quality ? ' data-quality="' + esc(options.quality) + '"' : '') + ' type="button">复制</button>'
+    : '';
+  return '<div class="detail-row"><div class="detail-label"><span>' + esc(label) + '</span>' + copyBtn + '</div>' +
+    '<div class="' + (options.pre ? 'detail-pre' : 'detail-url') + '">' + esc(text) + '</div>' +
+    (options.truncated ? '<div class="detail-note">仅保留前 800 字响应片段</div>' : '') + '</div>';
+}
+
+function healthCellStatus(cell) {
+  if (!cell) return '未检查';
+  if (cell.skipped) return '未测试';
+  if (cell.state === 'cooldown') return '冷却中';
+  if (cell.ok) return '达标';
+  if (cell.state === 'near') return '低于目标';
+  if (cell.usable) return '待证实';
+  if (cell.state === 'incapable') return '不可用';
+  if (cell.state === 'timeout') return '超时';
+  return '失败';
+}
+
+function detailCellHtml(cell, qualityKey = '') {
+  if (!cell) return '<div class="detail-empty">该档位没有检查记录。</div>';
+  const parts = [];
+  parts.push(evalDetailField('原因 / 说明', cell.reason || cell.error || (cell.ok ? '实测通过' : '未返回可用音频')));
+  parts.push(evalDetailField('请求地址（音源返回）', cell.requestUrl, 'requestUrl', { quality: qualityKey }));
+  if (cell.finalUrl && cell.finalUrl !== cell.requestUrl) {
+    parts.push(evalDetailField('最终地址（跳转后）', cell.finalUrl, 'finalUrl', { quality: qualityKey }));
+  }
+  parts.push(evalDetailField('响应片段（HTML / 文本）', cell.responsePreview, 'responsePreview', {
+    pre: true,
+    truncated: Boolean(cell.responsePreviewTruncated),
+    quality: qualityKey,
+  }));
+  if (!cell.requestUrl && !cell.finalUrl && !cell.responsePreview) {
+    parts.push('<div class="detail-empty">这次检查没有记录地址或响应片段；重新检查后可查看。</div>');
+  }
+  return parts.join('');
+}
+
+function detailCellPlainText(cell) {
+  if (!cell) return '无记录';
+  return [
+    '状态：' + healthCellStatus(cell) + (cell.status ? '（' + cell.status + '）' : ''),
+    'HTTP：' + (cell.httpStatus || '-') + ' · Content-Type：' + (cell.contentType || '-') + ' · 耗时：' + fmtMs(cell.elapsedMs || 0),
+    '原因：' + (cell.reason || cell.error || '-'),
+    cell.requestUrl ? '请求地址：' + cell.requestUrl : '',
+    cell.finalUrl ? '最终地址：' + cell.finalUrl : '',
+    cell.responsePreview ? '响应片段：\n' + cell.responsePreview : '',
+  ].filter(Boolean).join('\n');
+}
+
+function evalDetailPlainText(detail) {
+  if (!detail) return '';
+  if (detail.kind === 'check') {
+    const lines = [
+      detail.sourceName + ' · ' + detail.platform + ' · 检查结果',
+      detail.checkedAt ? '检查时间：' + new Date(detail.checkedAt).toLocaleString() : '',
+    ];
+    for (const quality of CORE_QUALITIES) {
+      const cell = detail.cells && detail.cells[quality];
+      if (!cell) continue;
+      lines.push('', '【' + lxQualityLabel(quality) + '】', detailCellPlainText(cell));
+    }
+    if (detail.legacyCell) lines.push('', '【历史结果】', detailCellPlainText(detail.legacyCell));
+    return lines.filter(Boolean).join('\n');
+  }
+  const cell = detail.cell || {};
+  return [detail.sourceName + ' · ' + lxQualityLabel(detail.quality), detailCellPlainText(cell)].join('\n');
+}
+
+function openEvalDetail(sourceName, quality) {
+  const job = evalState.job;
+  const item = (job && Array.isArray(job.results) ? job.results : []).find((entry) => entry.name === sourceName);
+  const cell = item && item.cells ? item.cells[quality] : null;
+  if (!cell) return;
+  evalState.detail = { kind: 'cell', sourceName, quality, cell };
+  const view = evalCellView(cell, quality, false);
+  const modal = $('#eval-detail-modal');
+  const title = $('#eval-detail-title');
+  const sub = $('#eval-detail-sub');
+  const body = $('#eval-detail-body');
+  if (!modal || !title || !sub || !body) return;
+  title.textContent = sourceName + ' · ' + lxQualityLabel(quality);
+  sub.textContent = [
+    view.main,
+    cell.status || '',
+    cell.httpStatus ? 'HTTP ' + cell.httpStatus : '',
+    cell.contentType || '',
+    cell.elapsedMs ? fmtMs(cell.elapsedMs) : '',
+  ].filter(Boolean).join(' · ');
+  body.innerHTML = detailCellHtml(cell);
+  modal.hidden = false;
+}
+
+function openCheckDetail(sourceName, platform) {
+  const scripts = lastLx && Array.isArray(lastLx.scripts) ? lastLx.scripts : [];
+  const script = scripts.find((entry) => entry.name === sourceName);
+  const health = script && script.health;
+  const route = health && health.routes ? health.routes[platform] : null;
+  if (!route) return;
+  const cells = route.qualities && typeof route.qualities === 'object' ? { ...route.qualities } : {};
+  const legacyCell = Object.keys(cells).length ? null : {
+    ok: route.ok === true,
+    status: route.status || '',
+    state: route.ok === true ? 'ok' : 'unverified',
+    actualType: route.quality || '',
+    actualLabel: route.actualLabel || '',
+    httpStatus: route.httpStatus || 0,
+    contentType: route.contentType || '',
+    host: route.host || '',
+    elapsedMs: route.elapsedMs || 0,
+    reason: route.error || route.reason || '',
+    requestUrl: route.requestUrl || '',
+    finalUrl: route.finalUrl || '',
+    responsePreview: route.responsePreview || '',
+    responsePreviewTruncated: Boolean(route.responsePreviewTruncated),
+  };
+  const modal = $('#eval-detail-modal');
+  const title = $('#eval-detail-title');
+  const sub = $('#eval-detail-sub');
+  const body = $('#eval-detail-body');
+  if (!modal || !title || !sub || !body) return;
+  evalState.detail = {
+    kind: 'check',
+    sourceName,
+    platform,
+    cells,
+    legacyCell,
+    checkedAt: health.checkedAt || 0,
+  };
+  title.textContent = sourceName + ' · ' + platform + ' · 检查结果';
+  sub.textContent = [
+    health.checkedAt ? '检查于 ' + fmtTime(health.checkedAt) : '',
+    route.status || '',
+    '可查看三档请求地址、跳转结果与 HTML/文本响应',
+  ].filter(Boolean).join(' · ');
+  const sections = [];
+  for (const quality of CORE_QUALITIES) {
+    const cell = cells[quality];
+    if (!cell) continue;
+    sections.push('<section class="detail-section"><div class="detail-section-head"><b>' + esc(lxQualityLabel(quality)) +
+      '</b><span>' + esc(healthCellStatus(cell)) + '</span></div>' + detailCellHtml(cell, quality) + '</section>');
+  }
+  if (legacyCell) {
+    sections.push('<section class="detail-section"><div class="detail-section-head"><b>历史检查结果</b><span>' +
+      esc(healthCellStatus(legacyCell)) + '</span></div>' + detailCellHtml(legacyCell, '__legacy') + '</section>');
+  }
+  body.innerHTML = sections.length ? sections.join('') : '<div class="detail-empty">该平台没有检查记录。</div>';
+  modal.hidden = false;
+}
+
+async function copyEvalDetailField(field, qualityKey = '') {
+  const detail = evalState.detail;
+  let cell = detail ? detail.cell : null;
+  if (detail && detail.kind === 'check') {
+    if (qualityKey === '__legacy') cell = detail.legacyCell;
+    else cell = detail.cells ? detail.cells[qualityKey] : null;
+  }
+  const value = cell ? cell[field] : '';
+  const ok = await copyPlainText(value);
+  toast(ok ? '已复制' : '复制失败，请手动选择文本复制');
+}
+
+async function copyEvalDetailAll() {
+  const ok = await copyPlainText(evalDetailPlainText(evalState.detail));
+  toast(ok ? '已复制详情' : '复制失败，请手动选择文本复制');
+}
+
+function renderEvalCell(cell, quality, sourceName) {
+  const running = evalState.job && evalState.job.status === 'running';
+  const view = evalCellView(cell, quality, running);
+  const footText = view.foot ? '<span class="rc-foot-text">' + esc(view.foot) + '</span>' : '<span class="rc-foot-text"></span>';
+  const detailBtn = cell
+    ? '<button class="rc-detail-btn" data-act="eval-detail" data-source="' + esc(sourceName) + '" data-quality="' + esc(quality) + '" type="button" title="查看请求地址、最终地址与响应片段">详情</button>'
+    : '';
+  return '<div class="result-cell ' + view.cls + '" title="' + esc(view.tip) + '"><div class="rc-top"><b>' + esc(lxQualityLabel(quality)) +
+    '</b><span class="rc-mark">' + view.mark + '</span><span class="rc-main">' + esc(view.main) + '</span></div>' +
+    '<div class="rc-detail">' + esc(view.detail) + '</div>' +
+    (view.foot || detailBtn ? '<div class="rc-foot">' + footText + detailBtn + '</div>' : '') + '</div>';
+}
+
+function evalVerdictInfo(item, job) {
+  const summary = item.summary || {};
+  if (!summary.tested) return job.status === 'running' ? { label: '评测中', cls: 'info' } : { label: '未评测', cls: 'off' };
+  if (summary.verdict === 'pass') return { label: '全部达标', cls: 'on' };
+  if (summary.verdict === 'partial') return { label: '部分达标', cls: 'warn' };
+  if (summary.verdict === 'below') return { label: '仅低档 / 不可用', cls: 'warn' };
+  if (summary.verdict === 'cooldown') return { label: '冷却中', cls: 'info' };
+  return { label: '全部失败', cls: 'err' };
+}
+
+function renderEvaluation() {
+  const progressBox = $('#eval-progress');
+  const summaryBox = $('#eval-summary');
+  const resultsBox = $('#eval-results');
+  if (!progressBox || !summaryBox || !resultsBox) return;
+  const job = evalState.job;
+  if (!job) {
+    progressBox.innerHTML = '';
+    summaryBox.innerHTML = '';
+    resultsBox.innerHTML = '<div class="empty">选好歌曲后开始评测，结果会实时显示在这里。</div>';
+    renderEvalControls();
+    return;
+  }
+  const running = job.status === 'running';
+  const stopping = running && job.cancelRequested;
+  const total = Number(job.totalSteps) || 0;
+  const done = Number(job.completedSteps) || 0;
+  const percent = total ? Math.min(100, Math.round(done / total * 100)) : 0;
+  const elapsed = job.startedAt ? fmtElapsed((job.finishedAt || Date.now()) - job.startedAt) : '0s';
+  const statusLabel = stopping ? '正在停止' : running ? '评测中' : job.status === 'done' ? '已完成' : job.status === 'cancelled' ? '已停止' : '出错';
+  const statusCls = stopping ? 'warn' : running ? 'info' : job.status === 'done' ? 'on' : job.status === 'cancelled' ? 'off' : 'err';
+  const platformName = job.platform === 'tx' ? 'QQ 音乐 · tx' : '网易云 · wy';
+  let currentText = '';
+  if (running) {
+    if (stopping) currentText = '正在等待当前请求结束，随后停止…';
+    else if (job.current) currentText = '正在评测 ' + job.current.source + ' · ' + lxQualityLabel(job.current.quality) + '（第 ' + job.current.index + '/' + job.current.total + ' 步）';
+    else currentText = '正在准备下一步…';
+  } else if (job.status === 'done') currentText = '全部步骤已完成，结果已保存。';
+  else if (job.status === 'cancelled') currentText = '任务已停止，已完成的部分结果保留在下方。';
+  else currentText = job.error || '评测失败';
+  const track = job.track || {};
+  progressBox.innerHTML = '<div class="progress-box"><div class="progress-head"><div class="progress-title">' + ico('music') +
+    '<span>' + esc(track.title || '评测任务') + (track.artist ? ' · ' + esc(track.artist) : '') + '</span>' +
+    '<span class="tag">' + esc(platformName) + '</span>' + (job.qualities || []).map((quality) => '<span class="tag">' + esc(lxQualityLabel(quality)) + '</span>').join('') + '</div>' +
+    '<div class="progress-meta"><span class="badge ' + statusCls + '">' + statusLabel + '</span><span>' + done + '/' + total + ' 步 · ' + elapsed + '</span></div></div>' +
+    '<div class="progress-track"><span style="width:' + (total ? percent : 0) + '%"></span></div>' +
+    '<div class="progress-foot"><span>' + esc(currentText) + '</span><span>' + percent + '%</span></div></div>';
+
+  const summary = job.summary || {};
+  const best = summary.best;
+  const bestHtml = best
+    ? '<div class="best-line">本次最佳 <span class="tier tier-' + esc(best.tier) + '">' + esc(best.tier) + '</span><strong>' + esc(best.source) + '</strong>' +
+      '<span>' + esc(best.score) + ' 分 · ' + esc(lxQualityLabel(best.quality)) + ' · ' + esc(best.actualLabel || '达标') + ' · ' + fmtMs(best.elapsedMs) + '</span></div>'
+    : '<div class="best-line">本次最佳 <strong>' + (running ? '等待达标结果' : '暂无达标音源') + '</strong></div>';
+  summaryBox.innerHTML = bestHtml +
+    '<div class="summary-nums"><span>有达标 <b>' + (summary.sourcesWithOk || 0) + '/' + (summary.totalSources || 0) + '</b></span>' +
+    '<span>达标格 <b>' + (summary.okCells || 0) + '/' + (summary.testedCells || 0) + '</b></span>' +
+    '<span>全部达标 <b>' + (summary.fullPass || 0) + '</b></span>' +
+    '<span>冷却中 <b>' + (summary.sourcesCooling || 0) + '</b></span>' +
+    '<span>全部失败 <b>' + (summary.failed || 0) + '</b></span></div>';
+
+  const results = [...(job.results || [])];
+  if (!running) {
+    results.sort((a, b) => {
+      const scoreDiff = (b.summary && b.summary.score != null ? b.summary.score : -1) - (a.summary && a.summary.score != null ? a.summary.score : -1);
+      if (scoreDiff) return scoreDiff;
+      const okDiff = (b.summary && b.summary.ok || 0) - (a.summary && a.summary.ok || 0);
+      if (okDiff) return okDiff;
+      return (a.summary && a.summary.avgOkMs != null ? a.summary.avgOkMs : Infinity) - (b.summary && b.summary.avgOkMs != null ? b.summary.avgOkMs : Infinity);
+    });
+  }
+  resultsBox.innerHTML = results.map((item, index) => {
+    const itemSummary = item.summary || {};
+    const verdict = evalVerdictInfo(item, job);
+    const score = itemSummary.score != null ? itemSummary.score : '—';
+    const tier = itemSummary.tier || '';
+    const tested = itemSummary.tested || 0;
+    const meta = '已测 ' + tested + '/' + (job.qualities || []).length + ' 档' +
+      (itemSummary.avgOkMs != null ? ' · 均耗时 ' + fmtMs(itemSummary.avgOkMs) : '') +
+      (itemSummary.best ? ' · 最佳 ' + lxQualityLabel(itemSummary.best.quality) : '');
+    return '<div class="result-row"><div class="result-head"><span class="result-rank">' + (index + 1) + '</span>' +
+      '<div class="grow"><div class="result-title">' + esc(item.name) + (item.multiBackend ? '<span class="tag">多后端</span>' : '') + '</div>' +
+      '<div class="result-meta"><span class="badge ' + verdict.cls + '">' + verdict.label + '</span><span>' + esc(meta) + '</span></div></div>' +
+      '<div class="result-score ' + (tier ? 'tier-' + esc(tier) : '') + '"><b>' + esc(score) + '</b><span>' + esc(tier || '—') + '</span></div></div>' +
+      '<div class="result-cells" style="--cols:' + Math.min((job.qualities || []).length || 1, 4) + '">' +
+      (job.qualities || []).map((quality) => renderEvalCell(item.cells && item.cells[quality], quality, item.name)).join('') + '</div></div>';
+  }).join('');
+  renderEvalControls();
+}
+
+function applyEvaluationJob(job) {
+  if (!job || !job.id) return;
+  evalState.job = job;
+  try {
+    localStorage.setItem('ypm-eval-last-id', job.id);
+    if (job.status === 'running') localStorage.removeItem('ypm-eval-last-job');
+    else localStorage.setItem('ypm-eval-last-job', JSON.stringify(job));
+  } catch (_) { /* 本地缓存不可用时只依赖后台任务状态 */ }
+  renderEvaluation();
+}
+
+function scheduleEvalPoll(id) {
+  clearTimeout(evalState.pollTimer);
+  const tick = async () => {
+    try {
+      const job = await api('/api/evaluate/status?id=' + encodeURIComponent(id));
+      evalState.pollFailures = 0;
+      applyEvaluationJob(job);
+      if (job.status === 'running') evalState.pollTimer = setTimeout(tick, 750);
+      else if (job.status === 'done') toast(job.summary && job.summary.best ? '评测完成，已更新可用音源：最佳 ' + job.summary.best.source : '评测完成，已更新可用音源');
+    } catch (err) {
+      evalState.pollFailures++;
+      if (evalState.pollFailures >= 8) {
+        toast('评测状态获取失败：' + (err && err.message ? err.message : String(err)));
+        if (evalState.job && evalState.job.id === id) {
+          evalState.job = { ...evalState.job, status: 'error', error: '状态获取失败：' + (err.message || String(err)) };
+          renderEvaluation();
+        }
+        return;
+      }
+      evalState.pollTimer = setTimeout(tick, 1500);
+    }
+  };
+  evalState.pollTimer = setTimeout(tick, 250);
+}
+
+async function startEvaluationJob() {
+  if (evalState.starting) return;
+  const track = evalState.selectedTrack;
+  const qualities = CORE_QUALITIES.filter((quality) => evalState.qualities.has(quality));
+  const entries = evalSourceEntries();
+  const sources = entries.filter((entry) => evalState.selectedSources.has(entry.name)).map((entry) => entry.name);
+  if (!track) { toast('请先选择评测歌曲'); return; }
+  if (!qualities.length) { toast('请至少选择一个音质档位'); return; }
+  if (!sources.length) { toast('请至少选择一个评测音源'); return; }
+  evalState.starting = true;
+  renderEvalControls();
+  try {
+    const data = await api('/api/evaluate/start', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ trackKey: track.key, platform: evalState.platform, qualities, sources }),
+    });
+    applyEvaluationJob(data.job);
+    toast('评测已开始，结果会写入可用音源');
+    scheduleEvalPoll(data.job.id);
+  } catch (err) {
+    toast('启动失败：' + (err && err.message ? err.message : String(err)));
+  } finally {
+    evalState.starting = false;
+    renderEvalControls();
+  }
+}
+
+async function cancelEvaluationJob() {
+  const job = evalState.job;
+  if (!job || job.status !== 'running') return;
+  try {
+    const data = await api('/api/evaluate/cancel', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: job.id }),
+    });
+    if (data.job) applyEvaluationJob(data.job);
+    toast(data.stopping ? '正在停止：当前请求结束后不会再继续' : '任务已停止');
+  } catch (err) {
+    toast('停止失败：' + (err && err.message ? err.message : String(err)));
+  }
+}
+
+function openEvaluateForSource(name) {
+  const scripts = lastLx && Array.isArray(lastLx.scripts) ? lastLx.scripts : [];
+  const script = scripts.find((item) => item.name === name);
+  if (!script) return;
+  const supported = Array.isArray(script.sources) ? script.sources : [];
+  let platform = evalState.platform;
+  if (!supported.includes(platform)) platform = supported.includes('tx') ? 'tx' : (supported.includes('wy') ? 'wy' : platform);
+  if (platform !== evalState.platform) {
+    evalState.platform = platform;
+    evalState.provider = platform === 'tx' ? 'qq' : 'netease';
+    evalState.searchResults = [];
+    evalState.searchError = '';
+    evalState.searchAttempted = false;
+    evalState.searching = false;
+    evalState.searchSeq++;
+    renderEvalPlatform();
+    renderEvalSamples();
+    renderEvalSearchButton();
+  }
+  if (evalState.selectedTrack && evalState.selectedTrack.platform !== platform) evalState.selectedTrack = null;
+  evalState.sourcesTouched = true;
+  evalState.selectedSources = new Set([name]);
+  renderEvalSelected();
+  renderEvalSearchResults();
+  renderEvalSources();
+  renderEvalControls();
+  switchPage('evaluate');
+  toast('已选择「' + name + '」，请选择歌曲与档位');
+}
+
+async function initEvaluation() {
+  renderEvalPlatform();
+  renderEvalSelected();
+  renderEvalSearchResults();
+  renderEvalControls();
+  try {
+    const data = await api('/api/evaluate/samples');
+    evalState.samples = Array.isArray(data.samples) ? data.samples : [];
+    for (const sample of evalState.samples) evalState.trackMap.set(sample.key, sample);
+    renderEvalSamples();
+  } catch (_) {
+    renderEvalSamples();
+  }
+  try {
+    const latest = await api('/api/evaluate/latest');
+    if (latest && latest.job && latest.job.id) {
+      applyEvaluationJob(latest.job);
+      if (latest.job.status === 'running') scheduleEvalPoll(latest.job.id);
+      return;
+    }
+  } catch (_) { /* 后台暂不可用时尝试本地缓存 */ }
+  try {
+    const cached = JSON.parse(localStorage.getItem('ypm-eval-last-job') || 'null');
+    if (cached && cached.id && cached.status && cached.status !== 'running') {
+      applyEvaluationJob(cached);
+      return;
+    }
+  } catch (_) { /* 忽略损坏的本地缓存 */ }
+  renderEvaluation();
+}
+
+function lxSignature(lx) {
+  return {
+    scripts: (lx.scripts || []).map((script) => [
+      script.name, script.rank || '', script.infoName || '', script.hash || '',
+      script.multiBackend ? 1 : 0, script.backendCount || 0, script.managed ? 1 : 0,
+      script.merged ? 1 : 0, script.autoSkipReason || '', script.managedNote || '',
+      (script.blockedBy || []).join(','), (script.activeChildren || []).join(','),
+      script.health || 0,
+    ]),
+    sub: lx.subscription ? [
+      lx.subscription.syncing, lx.subscription.checking,
+      lx.subscription.progress && lx.subscription.progress.phase,
+      lx.subscription.progress && lx.subscription.progress.done,
+      lx.subscription.progress && lx.subscription.progress.current,
+      lx.subscription.lastSyncAt, lx.subscription.lastHealthCheckAt,
+      lx.subscription.lastError, lx.subscription.targetQuality,
+      Array.isArray(lx.subscription.suppressed) ? lx.subscription.suppressed.length : 0,
+      lx.subscription.repos,
+      lx.subscription.lastResult,
+    ] : 0,
+    updatedAt: lx.health && lx.health.updatedAt,
+    routeTable: lx.health && lx.health.routeTable,
+  };
+}
+
 function isBusy() {
   const active = document.activeElement;
-  if (active && ['INPUT', 'SELECT', 'TEXTAREA'].includes(active.tagName)) return true;
+  if (active && ['INPUT', 'SELECT', 'TEXTAREA'].includes(active.tagName) &&
+      active.closest && active.closest('#providers, #luoxue, #settings') &&
+      !active.matches('#lx-filter-q, #lx-filter-state')) return true;
   if (document.getElementById('cookie-form')?.classList.contains('show')) return true;
-  const file = document.getElementById('lx-file');
-  if (file && file.files && file.files.length) return true;
-  const name = document.getElementById('lx-name');
-  if (name && name.value.trim()) return true;
-  const srcUrl = document.getElementById('lx-url');
-  if (srcUrl && srcUrl.value.trim()) return true;
-  // 表单里有内容（哪怕焦点丢了）也不能重绘：
-  // 用户点一下别处、滚一下页面，activeElement 就变成 body 了，
-  // 只看焦点会把填了一半的内容冲掉。
   if (formDirty()) return true;
   return false;
 }
 
-// formDirty 检查「导入音源」那块表单是否有未提交的内容。
 function formDirty() {
-  const name = document.getElementById('lx-name');
-  if (name && name.value.trim()) return true;
-  const srcUrl = document.getElementById('lx-url');
-  if (srcUrl && srcUrl.value.trim()) return true;
+  for (const id of ['lx-name', 'lx-url', 'lx-custom-repo', 'lx-custom-branch', 'lx-custom-file', 'lx-custom-label']) {
+    const input = document.getElementById(id);
+    if (input && input.value.trim()) return true;
+  }
   const file = document.getElementById('lx-file');
   if (file && file.files && file.files.length) return true;
   return false;
 }
 
-// captureForm 记住表单里的值，重绘后原样恢复。
-// 这样即使不得不重绘（比如登录状态变了），用户填的东西也不会丢。
 function captureForm() {
   const snap = {};
-  for (const id of ['lx-name', 'lx-url']) {
+  for (const id of ['lx-name', 'lx-url', 'lx-custom-repo', 'lx-custom-branch', 'lx-custom-file', 'lx-custom-label']) {
     const el = document.getElementById(id);
     if (el) snap[id] = el.value;
   }
@@ -373,125 +2213,189 @@ function captureForm() {
 
 function restoreForm(snap) {
   if (!snap) return;
-  for (const id of ['lx-name', 'lx-url']) {
+  for (const id of ['lx-name', 'lx-url', 'lx-custom-repo', 'lx-custom-branch', 'lx-custom-file', 'lx-custom-label']) {
     const el = document.getElementById(id);
     if (el && snap[id] != null) el.value = snap[id];
   }
   if (snap['lx-file-has']) {
-    // 文件对象没法回填，只能提示用户重选
     const file = document.getElementById('lx-file');
     if (file) file.dataset.needReselect = '1';
   }
 }
 
-/** 只更新会变化的状态文字，不重绘整块结构 */
 async function refresh() {
   try {
     if (isBusy()) {
-      // 操作中：只刷新账号状态，不动表单
-      timer = setTimeout(refresh, 4000);
+      timer = setTimeout(refresh, 3500);
       return;
     }
-    // 两个请求并行：串行的话首屏要多等一倍
+    if (lxDrag) {
+      timer = setTimeout(refresh, 1500);
+      return;
+    }
     const [data, lx] = await Promise.all([
       api('/api/status'),
-      api('/api/sources/luoxue').catch(() => ({ scripts: [] })),
+      api('/api/sources/luoxue').catch(() => ({ scripts: [], subscription: {}, summary: {} })),
     ]);
     refresh._failed = false;
-    // 页脚版本号：不参与结构签名，直接更新文字
-    const ver = document.getElementById('plugin-version');
-    if (ver && data.version && ver.textContent !== 'v' + data.version) ver.textContent = 'v' + data.version;
-
-    // 结构没变就不重绘，避免输入焦点丢失
-    // 签名只放「会影响 DOM 结构」的东西。
-    // 二维码内容、提示文案都不放：扫码时它每几秒变一次，
-    // 放进去会导致整个面板反复重绘，用户填的表单被冲掉。
+    lastData = data;
+    lastLx = lx;
+    hideGlobalError();
+    setConnection(true, '在线');
+    const version = document.getElementById('plugin-version');
+    if (version && data.version && version.textContent !== 'v' + data.version) version.textContent = 'v' + data.version;
+    const countEl = document.getElementById('nav-source-count');
+    if (countEl) {
+      const scripts = (lx.scripts || []).filter((script) => !script.merged && !script.autoSkipped && (!script.health || script.health.status !== 'removed'));
+      countEl.textContent = String(scripts.length);
+    }
     const sig = JSON.stringify({
-      p: data.providers.map((x) => [
-        x.name,
-        x.loggedIn,
-        x.account && x.account.id,
-        x.login && x.login.status,
-        (x.accounts || []).map((a) => a.id + a.active),
+      p: (data.providers || []).map((provider) => [
+        provider.name, provider.label, provider.loggedIn, provider.active, provider.error || '',
+        provider.account ? [provider.account.id, provider.account.name, provider.account.imageUrl || ''] : 0,
+        provider.login ? [provider.login.status, provider.login.message || ''] : 0,
+        (provider.accounts || []).map((account) => [account.id, account.name, account.active, account.invalid, account.loginType || '']),
       ]),
       s: data.sources,
-      l: (lx.scripts || []).map((x) => x.name + ':' + (x.rank || '')),
+      g: data.settings,
+      l: lxSignature(lx),
+      v: data.version,
     });
     if (sig !== refresh._sig) {
       refresh._sig = sig;
-      // 重绘前把表单内容记下来，重绘后原样恢复。
-      // 登录状态一变（pending → done）签名就变，必然会重绘；
-      // 不保存的话用户正在填的音源地址会被冲掉。
       const snap = captureForm();
       const focusId = document.activeElement && document.activeElement.id;
-      const selStart = document.activeElement && document.activeElement.selectionStart;
-
-      $('#providers').innerHTML = data.providers.map(providerCard).join('');
-      $('#luoxue').innerHTML = luoxueBlock(lx.scripts || []);
-      $('#settings').innerHTML = settingsBlock(data.settings);
-
+      const selStart = document.activeElement && typeof document.activeElement.selectionStart === 'number'
+        ? document.activeElement.selectionStart : null;
+      $('#providers').innerHTML = (data.providers || []).map(providerCard).join('');
+      $('#luoxue').innerHTML = luoxueBlock(lx, data.settings || {});
+      $('#settings').innerHTML = settingsBlock(data.settings || {});
+      renderSystemInfo(data);
       restoreForm(snap);
-      // 焦点也还回去，否则用户打字打到一半光标就没了
+      applyLxFilter();
+      filterSourcePicker();
       if (focusId) {
         const el = document.getElementById(focusId);
-        if (el) {
+        if (el && !el.closest('[hidden]')) {
           el.focus();
           if (selStart != null && typeof el.setSelectionRange === 'function') {
-            try { el.setSelectionRange(selStart, selStart); } catch (_) { /* 某些 input 不支持 */ }
+            try { el.setSelectionRange(selStart, selStart); } catch (_) { /* 某些输入框不支持 */ }
           }
         }
       }
     }
-    // 二维码和提示文案单独更新：它们是纯文字/图片，换掉不影响表单
-    for (const p of data.providers) {
-      const box = document.getElementById('qr-' + p.name);
+    for (const provider of data.providers || []) {
+      const box = document.getElementById('qr-' + provider.name);
       if (!box) continue;
-      const want = qrBlock(p);
+      const want = qrBlock(provider);
       if (box.innerHTML !== want) box.innerHTML = want;
     }
-
-    const busy = data.providers.some((p) => p.login && p.login.status === 'pending');
+    syncEvalSources();
+    const busyLx = Boolean(lx.subscription && (lx.subscription.syncing || lx.subscription.checking));
+    const busy = (data.providers || []).some((provider) => provider.login && provider.login.status === 'pending') || busyLx;
     clearTimeout(timer);
     timer = setTimeout(refresh, busy ? 1500 : 5000);
   } catch (err) {
-    // 服务暂时不可用时不要停掉轮询，也不要清空界面。
-    // 但首次加载失败要给出可见的提示，否则就是一片空白。
     const first = !refresh._sig && !refresh._failed;
     refresh._failed = true;
+    setConnection(false, '离线');
+    showGlobalError(err);
     if (first) {
-      $('#providers').innerHTML =
-        '<div class="load-error"><strong>连不上控制台</strong>' +
-        '<p class="hint">' + esc(err && err.message ? err.message : String(err)) + '</p>' +
-        '<p class="hint">确认 <code>ypm-console.exe</code> 还在运行，然后点下面的按钮。</p>' +
-        '<button data-act="retry-load">重试</button></div>';
+      const box = $('#luoxue');
+      if (box) box.innerHTML = '<div class="panel empty">暂时读不到音源状态，连接恢复后会自动加载。</div>';
     }
     clearTimeout(timer);
     timer = setTimeout(refresh, 5000);
   }
 }
 
-document.getElementById('btn-logs')?.addEventListener('click', async (e) => {
-  const logsBtn = e.currentTarget;
-  logsBtn.disabled = true;
-  try {
-    const r = await api('/api/debug/logs', { method: 'POST' });
-    const via = r && r.via ? '（' + r.via + '）' : '';
-    toast(r && r.exists === false ? '已打开窗口，但日志文件还不存在' + via : '已打开日志窗口' + via);
-  } catch (err) {
-    toast((err && err.message) || '打开失败');
-  } finally {
-    logsBtn.disabled = false;
-  }
-});
+async function refreshNow() {
+  const btn = $('#btn-refresh');
+  if (btn) btn.disabled = true;
+  refresh._sig = '';
+  clearTimeout(timer);
+  await refresh();
+  if (btn) btn.disabled = false;
+}
 
-document.addEventListener('click', async (e) => {
-  const btn = e.target.closest('button[data-act]');
+document.addEventListener('click', async (event) => {
+  if (lxView.sourceOpen && !event.target.closest('.source-picker')) {
+    lxView.sourceOpen = false;
+    applySourcePickerOpen();
+  }
+  const goto = event.target.closest('[data-goto]');
+  if (goto) {
+    switchPage(goto.dataset.goto);
+    return;
+  }
+  const btn = event.target.closest('button[data-act]');
   if (!btn) return;
   const act = btn.dataset.act;
   const name = btn.dataset.p;
-  if (act === 'use-provider' && btn.textContent === '当前使用中') return;
-
-  // 加载失败后的重试：立刻重跑一次，不等 5 秒轮询
+  if (act === 'lx-import-toggle') {
+    lxView.importOpen = !lxView.importOpen;
+    const panel = $('#lx-import-panel');
+    if (panel) panel.classList.toggle('show', lxView.importOpen);
+    const label = $('#lx-import-toggle-label');
+    if (label) label.textContent = lxView.importOpen ? '收起导入' : '导入音源';
+    return;
+  }
+  if (act === 'lx-custom-toggle') {
+    lxView.customOpen = !lxView.customOpen;
+    const panel = $('#lx-custom-panel');
+    if (panel) panel.classList.toggle('show', lxView.customOpen);
+    return;
+  }
+  if (act === 'source-picker-toggle') {
+    toggleSourcePicker();
+    return;
+  }
+  if (act === 'source-option') {
+    selectSourceName(btn.dataset.name || '');
+    return;
+  }
+  if (act === 'eval-source') {
+    openEvaluateForSource(btn.dataset.name);
+    return;
+  }
+  if (act === 'eval-detail') {
+    openEvalDetail(btn.dataset.source, btn.dataset.quality);
+    return;
+  }
+  if (act === 'eval-detail-close') {
+    closeEvalDetail();
+    return;
+  }
+  if (act === 'lx-check-detail') {
+    openCheckDetail(btn.dataset.source, btn.dataset.platform);
+    return;
+  }
+  if (act === 'eval-copy-field') {
+    copyEvalDetailField(btn.dataset.field, btn.dataset.quality || '');
+    return;
+  }
+  if (act === 'eval-copy-all') {
+    copyEvalDetailAll();
+    return;
+  }
+  if (act === 'eval-pick' || act === 'eval-sample') {
+    pickEvalTrack(btn.dataset.key);
+    return;
+  }
+  if (act === 'eval-clear-track') {
+    evalState.selectedTrack = null;
+    renderEvalSelected();
+    renderEvalSamples();
+    renderEvalControls();
+    const input = $('#eval-query');
+    if (input) input.focus();
+    return;
+  }
+  if (act === 'eval-select-sources') {
+    selectEvalSources(btn.dataset.mode);
+    return;
+  }
+  if (act === 'use-provider' && btn.dataset.current === '1') return;
   if (act === 'retry-load') {
     btn.disabled = true;
     btn.textContent = '重试中…';
@@ -501,118 +2405,162 @@ document.addEventListener('click', async (e) => {
     await refresh();
     return;
   }
-
   btn.disabled = true;
-  try {
-    if (act === 'login') {
-      const mode = btn.dataset.mode;
-      if (mode) await api('/api/loginMode', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode }) });
-      await api('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ provider: name }) });
-      toast(mode === 'qq' ? '正在获取 QQ 二维码…' : '正在获取微信二维码…');
-    } else if (act === 'cookie') {
-      const form = document.getElementById('cookie-form');
-      if (form) form.classList.toggle('show');
-      btn.disabled = false;
-      return;
-    } else if (act === 'cookie-close') {
-      const form = document.getElementById('cookie-form');
-      if (form) form.classList.remove('show');
-      btn.disabled = false;
-      return;
-    } else if (act === 'cookie-submit') {
-      const uin = (document.getElementById('cf-uin') || {}).value || '';
-      const musickey = (document.getElementById('cf-key') || {}).value || '';
-      if (!uin.trim() || !musickey.trim()) { toast('请填写账号 ID 和登录凭据'); btn.disabled = false; return; }
-      const res = await api('/api/loginCookie', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ uin: uin.trim(), musickey: musickey.trim() }),
-      });
-      toast('登录成功：' + (res.account && res.account.name ? res.account.name : '已保存'));
-    } else if (act === 'logout') {
-      await api('/api/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ provider: name }) });
-      toast('已退出（凭据保留）');
-    } else if (act === 'cancel') {
-      await api('/api/cancel', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ provider: name }) });
-      toast('已取消');
-    } else if (act === 'lx-import') {
-      const name = (document.getElementById('lx-name') || {}).value || '';
-      const url = (document.getElementById('lx-url') || {}).value || '';
-      const file = (document.getElementById('lx-file') || {}).files?.[0];
-      if (!name.trim()) { toast('请给音源起个名字'); btn.disabled = false; return; }
-      if (!url.trim() && !file) { toast('请填网络地址或选择 .js 文件'); btn.disabled = false; return; }
-
-      let res;
-      if (url.trim()) {
-        toast('正在下载…');
-        res = await api('/api/sources/importUrl', {
+  (async () => {
+    try {
+      if (act === 'login') {
+        const mode = btn.dataset.mode;
+        if (mode) await api('/api/loginMode', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode }) });
+        await api('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ provider: name }) });
+        toast(mode === 'qq' ? '正在获取 QQ 二维码…' : '正在获取微信二维码…');
+      } else if (act === 'cookie') {
+        const form = document.getElementById('cookie-form');
+        if (form) form.classList.toggle('show');
+        btn.disabled = false;
+        return;
+      } else if (act === 'cookie-close') {
+        const form = document.getElementById('cookie-form');
+        if (form) form.classList.remove('show');
+        btn.disabled = false;
+        return;
+      } else if (act === 'cookie-submit') {
+        const uin = (document.getElementById('cf-uin') || {}).value || '';
+        const musickey = (document.getElementById('cf-key') || {}).value || '';
+        if (!uin.trim() || !musickey.trim()) { toast('请填写账号 ID 和登录凭据'); btn.disabled = false; return; }
+        const res = await api('/api/loginCookie', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name: name.trim(), url: url.trim() }),
+          body: JSON.stringify({ uin: uin.trim(), musickey: musickey.trim() }),
         });
-      } else {
-        const source = await file.text();
-        res = await api('/api/sources/import', {
+        toast('登录成功：' + (res.account && res.account.name ? res.account.name : '已保存'));
+      } else if (act === 'logout') {
+        await api('/api/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ provider: name }) });
+        toast('已退出（凭据保留）');
+      } else if (act === 'cancel') {
+        await api('/api/cancel', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ provider: name }) });
+        toast('已取消');
+      } else if (act === 'lx-sync') {
+        const res = await api('/api/sources/subscription/sync', { method: 'POST' });
+        toast(res.busy ? '已有同步或检查正在进行' : '已开始同步订阅并检查音源…');
+      } else if (act === 'lx-restore') {
+        const res = await api('/api/sources/subscription/restore', { method: 'POST' });
+        toast(res.busy ? '已有同步或检查正在进行' : '已恢复被移除的订阅音源，开始同步…');
+      } else if (act === 'lx-custom-add') {
+        const repo = (document.getElementById('lx-custom-repo') || {}).value || '';
+        const branch = (document.getElementById('lx-custom-branch') || {}).value || '';
+        const file = (document.getElementById('lx-custom-file') || {}).value || '';
+        const label = (document.getElementById('lx-custom-label') || {}).value || '';
+        if (!repo.trim()) { toast('请填写 GitHub 仓库地址或脚本直链'); btn.disabled = false; return; }
+        await api('/api/sources/subscription/custom', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name: name.trim(), source }),
+          body: JSON.stringify({ action: 'add', repo: repo.trim(), branch: branch.trim(), file: file.trim(), label: label.trim() }),
         });
+        for (const id of ['lx-custom-repo', 'lx-custom-branch', 'lx-custom-file', 'lx-custom-label']) {
+          const el = document.getElementById(id);
+          if (el) el.value = '';
+        }
+        lxView.customOpen = false;
+        const res = await api('/api/sources/subscription/sync', { method: 'POST' });
+        toast(res.busy ? '自定义仓库已保存；已有同步或检查正在进行' : '已保存自定义仓库，开始同步…');
+      } else if (act === 'lx-custom-remove') {
+        if (!confirm('移除这个自定义仓库及其自动导入的音源？')) { btn.disabled = false; return; }
+        const res = await api('/api/sources/subscription/custom', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'remove', id: btn.dataset.id || '' }),
+        });
+        toast('已移除自定义仓库' + (res.removed && res.removed.length ? '及 ' + res.removed.length + ' 个音源' : ''));
+      } else if (act === 'lx-check') {
+        const res = await api('/api/sources/check', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
+        toast(res.busy ? '已有同步或检查正在进行' : '已开始检查音源可用性…');
+      } else if (act === 'lx-enable') {
+        await api('/api/sources/enable', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: btn.dataset.name }) });
+        toast('已重新启用，正在复检可用性…');
+      } else if (act === 'lx-move') {
+        const names = (lastLx && lastLx.scripts ? lastLx.scripts : []).map((script) => script.name);
+        const at = names.indexOf(btn.dataset.name);
+        const swap = at + (btn.dataset.dir === 'up' ? -1 : 1);
+        if (at >= 0 && swap >= 0 && swap < names.length) {
+          [names[at], names[swap]] = [names[swap], names[at]];
+          await api('/api/sources/reorder', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ names }) });
+          toast('音源顺序已保存');
+        }
+      } else if (act === 'lx-import') {
+        const nameInput = (document.getElementById('lx-name') || {}).value || '';
+        const urlInput = (document.getElementById('lx-url') || {}).value || '';
+        const file = (document.getElementById('lx-file') || {}).files?.[0];
+        if (!nameInput.trim()) { toast('请给音源起个名字'); btn.disabled = false; return; }
+        if (!urlInput.trim() && !file) { toast('请填网络地址或选择 .js 文件'); btn.disabled = false; return; }
+        let res;
+        if (urlInput.trim()) {
+          toast('正在下载…');
+          res = await api('/api/sources/importUrl', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name: nameInput.trim(), url: urlInput.trim() }),
+          });
+        } else {
+          const source = await file.text();
+          res = await api('/api/sources/import', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name: nameInput.trim(), source }),
+          });
+        }
+        toast('已导入 ' + (res.info ? res.info.sources.join(' / ') : '') + '，已开始可用性检查');
+        for (const id of ['lx-name', 'lx-url', 'lx-file']) {
+          const el = document.getElementById(id);
+          if (el) el.value = '';
+        }
+      } else if (act === 'lx-remove') {
+        await api('/api/sources/remove', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: btn.dataset.name }) });
+        toast('已删除（订阅音源可在订阅区恢复）');
+      } else if (act === 'use-provider') {
+        await api('/api/activeProvider', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ provider: name }) });
+        toast('已切换到 ' + (name === 'qq' ? 'QQ 音乐' : '网易云音乐') + '，重载插件后生效');
+      } else if (act === 'switch') {
+        await api('/api/accounts/switch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: btn.dataset.id }) });
+        toast('已切换账号');
+      } else if (act === 'verify-acc') {
+        const data = await api('/api/accounts/verify', { method: 'POST' });
+        const dead = (data.accounts || []).filter((account) => account.invalid).length;
+        toast(dead ? dead + ' 个账号登录已失效，重新登录即可恢复' : '全部账号登录状态正常');
+      } else if (act === 'remove-acc') {
+        if (!confirm('删除这个账号？凭据会被移除，需要重新扫码登录。\n\n删完要重新加载插件（或重启 YesPlayMusic）才会在应用里生效。')) {
+          btn.disabled = false;
+          return;
+        }
+        await api('/api/accounts/remove', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: btn.dataset.id }) });
+        toast('已删除，重新加载插件后就不会再出现了');
       }
-      toast('已导入 ' + (res.info ? res.info.sources.join(' / ') : '') + '，请重启 YesPlayMusic 后生效');
-      // 导入完清空表单，否则 isBusy 会一直挡住刷新
-      const ni = document.getElementById('lx-name');
-      const ui = document.getElementById('lx-url');
-      const fi = document.getElementById('lx-file');
-      if (ni) ni.value = '';
-      if (ui) ui.value = '';
-      if (fi) fi.value = '';
-    } else if (act === 'lx-remove') {
-      await api('/api/sources/remove', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: btn.dataset.name }) });
-      toast('已删除');
-    } else if (act === 'use-provider') {
-      await api('/api/activeProvider', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ provider: name }) });
-      toast('已切到 ' + (name === 'qq' ? 'QQ 音乐' : '网易云音乐'));
-    } else if (act === 'switch') {
-      await api('/api/accounts/switch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: btn.dataset.id }) });
-      toast('已切换账号');
-    } else if (act === 'verify-acc') {
-      const data = await api('/api/accounts/verify', { method: 'POST' });
-      const dead = (data.accounts || []).filter((a) => a.invalid).length;
-      toast(dead ? dead + ' 个账号登录已失效，重新登录即可恢复' : '全部账号登录状态正常');
-    } else if (act === 'remove-acc') {
-      if (!confirm('删除这个账号？凭据会被移除，需要重新扫码登录。\n\n注意：宿主会把自己的内存写回磁盘，删完要重新加载插件（或重启 YesPlayMusic）才会在应用里生效。')) { btn.disabled = false; return; }
-      await api('/api/accounts/remove', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: btn.dataset.id }) });
-      toast('已删除，重新加载插件后就不会再出现了');
+    } catch (err) {
+      toast('失败：' + (err && err.message ? err.message : String(err)));
     }
-  } catch (err) {
-    toast('失败：' + err.message);
-  }
-  // 操作后强制重绘一次：清掉签名，让 refresh 认为结构变了
-  refresh._sig = '';
-  clearTimeout(timer);
-  await refresh();
+    refresh._sig = '';
+    clearTimeout(timer);
+    await refresh();
+  })();
 });
 
-// 洛雪音源列表的拖拽排序（与上面的音源开关是两套）
-let lxDrag = null;
-document.addEventListener('dragstart', (e) => {
-  const row = e.target.closest('.lx-row');
+document.addEventListener('dragstart', (event) => {
+  const row = event.target.closest('.lx-row');
   if (!row) return;
   lxDrag = row;
   row.classList.add('dragging');
-  e.dataTransfer.effectAllowed = 'move';
-  try { e.dataTransfer.setData('text/plain', row.dataset.name); } catch (_) { /* 忽略 */ }
+  event.dataTransfer.effectAllowed = 'move';
+  try { event.dataTransfer.setData('text/plain', row.dataset.name); } catch (_) { /* 忽略 */ }
 });
-document.addEventListener('dragover', (e) => {
-  const row = e.target.closest('.lx-row');
+
+document.addEventListener('dragover', (event) => {
+  const row = event.target.closest('.lx-row');
   if (!row || !lxDrag || row === lxDrag) return;
-  e.preventDefault();
+  event.preventDefault();
   const box = row.getBoundingClientRect();
-  const after = e.clientY > box.top + box.height / 2;
+  const after = event.clientY > box.top + box.height / 2;
   row.parentNode.insertBefore(lxDrag, after ? row.nextSibling : row);
 });
+
 document.addEventListener('dragend', async () => {
   if (!lxDrag) return;
   lxDrag.classList.remove('dragging');
   lxDrag = null;
-  const names = [...document.querySelectorAll('.lx-row')].map((x) => x.dataset.name);
+  const names = $$('#lx-list .lx-row').map((row) => row.dataset.name);
   if (!names.length) return;
   try {
     await api('/api/sources/reorder', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ names }) });
@@ -620,22 +2568,203 @@ document.addEventListener('dragend', async () => {
     refresh._sig = '';
     clearTimeout(timer);
     await refresh();
-  } catch (err) { toast('保存失败：' + err.message); }
+  } catch (err) {
+    toast('保存失败：' + (err && err.message ? err.message : String(err)));
+  }
 });
 
-document.addEventListener('change', async (e) => {
-  const sel = e.target.closest('select[data-set], input[data-set]');
-  if (!sel) return;
-  try {
-    // 音质写全局键，同时保留两个平台各自的键（老数据、插件设置面板就认这几处）
-    const patch = sel.dataset.set === 'quality'
-      ? { quality: sel.value, 'qq:quality': sel.value, 'netease:quality': sel.value }
-      : { [sel.dataset.set]: sel.value };
-    await api('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) });
-    toast(sel.dataset.set === 'quality' ? '已保存，需重载插件生效（在插件设置里改可立即生效）' : '已保存');
-  } catch (err) {
-    toast('保存失败：' + err.message);
+document.addEventListener('change', async (event) => {
+  if (event.target.id === 'lx-filter-state') {
+    lxView.status = event.target.value || 'all';
+    applyLxFilter();
+    return;
   }
+  const sourceInput = event.target.closest('input[data-eval-source]');
+  if (sourceInput) {
+    evalState.sourcesTouched = true;
+    if (sourceInput.checked) evalState.selectedSources.add(sourceInput.value);
+    else evalState.selectedSources.delete(sourceInput.value);
+    renderEvalControls();
+    return;
+  }
+  if (event.target.classList.contains('eval-quality')) {
+    evalState.qualitiesInitialized = true;
+    if (event.target.checked) evalState.qualities.add(event.target.value);
+    else evalState.qualities.delete(event.target.value);
+    renderEvalControls();
+    return;
+  }
+  const select = event.target.closest('select[data-set], input[data-set]');
+  if (!select) return;
+  try {
+    let patch;
+    if (select.dataset.set === 'quality') {
+      patch = { quality: select.value, 'qq:quality': select.value, 'netease:quality': select.value };
+    } else if (select.dataset.set === 'sourceMode') {
+      patch = { sourceMode: select.value };
+    } else {
+      patch = { [select.dataset.set]: select.value };
+    }
+    await api('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) });
+    const needsReload = ['activeProvider', 'searchMode', 'quality', 'sourceMode', 'sourceName'].includes(select.dataset.set);
+    toast(needsReload ? '已保存，重载插件后生效（在插件设置里改可立即生效）' : '已保存，需重载插件生效');
+  } catch (err) {
+    toast('保存失败：' + (err && err.message ? err.message : String(err)));
+  }
+});
+
+document.addEventListener('input', (event) => {
+  if (event.target.id === 'lx-filter-q') {
+    lxView.query = event.target.value;
+    applyLxFilter();
+  } else if (event.target.id === 'source-picker-filter') {
+    lxView.sourceFilter = event.target.value;
+    filterSourcePicker();
+  } else if (event.target.id === 'eval-query') {
+    evalState.query = event.target.value;
+  }
+});
+
+function renderDiagnostics(data) {
+  const pre = $('#diag-text');
+  const meta = $('#diag-meta');
+  if (!pre) return;
+  const text = String(data && data.text || '');
+  const wasAtBottom = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 36;
+  const changed = text !== diagState.text;
+  diagState.text = text;
+  if (text) {
+    pre.classList.remove('diag-empty');
+    if (changed || pre.textContent === '暂无插件诊断记录') pre.textContent = text;
+  } else {
+    pre.classList.add('diag-empty');
+    pre.textContent = data && data.error
+      ? '读取诊断日志失败：' + data.error
+      : '暂无插件诊断记录\n\n插件重新加载后，取址、回落、同步与脚本调试输出会显示在这里。';
+  }
+  if (meta) {
+    const parts = [];
+    if (text) parts.push((data && data.lines || 0) + ' 行', (data && data.bytes || 0) + ' 字节');
+    else parts.push('暂无记录');
+    if (data && data.error) parts.push('读取失败：' + data.error);
+    parts.push('每 1.2 秒自动刷新');
+    meta.textContent = parts.join(' · ');
+  }
+  if (text && changed && wasAtBottom) pre.scrollTop = pre.scrollHeight;
+}
+
+async function loadDiagnostics() {
+  if (diagState.loading) return;
+  diagState.loading = true;
+  try {
+    const data = await api('/api/debug/diagnostics');
+    renderDiagnostics(data);
+  } catch (err) {
+    renderDiagnostics({ text: '', error: err && err.message ? err.message : String(err) });
+  } finally {
+    diagState.loading = false;
+  }
+}
+
+async function openDiagnostics() {
+  const modal = $('#diag-modal');
+  if (!modal) return;
+  diagState.open = true;
+  modal.hidden = false;
+  const pre = $('#diag-text');
+  if (pre) {
+    pre.classList.remove('diag-empty');
+    pre.textContent = '正在读取插件诊断日志…';
+  }
+  await loadDiagnostics();
+  if (pre) pre.scrollTop = pre.scrollHeight;
+  if (diagState.timer) clearInterval(diagState.timer);
+  diagState.timer = setInterval(() => {
+    if (diagState.open) loadDiagnostics();
+  }, 1200);
+}
+
+function closeDiagnostics() {
+  diagState.open = false;
+  if (diagState.timer) {
+    clearInterval(diagState.timer);
+    diagState.timer = null;
+  }
+  const modal = $('#diag-modal');
+  if (modal) modal.hidden = true;
+}
+
+$('#btn-diag')?.addEventListener('click', openDiagnostics);
+$('#btn-diag-close')?.addEventListener('click', closeDiagnostics);
+$('#btn-diag-refresh')?.addEventListener('click', () => loadDiagnostics());
+$('#btn-diag-copy')?.addEventListener('click', async () => {
+  if (!diagState.text) { toast('暂无诊断日志可复制'); return; }
+  const ok = await copyPlainText(diagState.text);
+  toast(ok ? '已复制插件诊断日志' : '复制失败，请手动选择文本复制');
+});
+$('#btn-diag-clear')?.addEventListener('click', async () => {
+  if (!confirm('清空插件诊断日志？')) return;
+  try {
+    await api('/api/debug/diagnostics/clear', { method: 'POST' });
+    diagState.text = '__cleared__';
+    renderDiagnostics({ exists: true, text: '', bytes: 0, lines: 0 });
+    toast('已清空插件诊断日志');
+  } catch (err) {
+    toast('清空失败：' + (err && err.message ? err.message : String(err)));
+  }
+});
+$('#diag-modal')?.addEventListener('click', (event) => {
+  if (event.target && event.target.id === 'diag-modal') closeDiagnostics();
+});
+
+async function openLogTerminal(event) {
+  const btn = event && event.currentTarget;
+  if (btn) btn.disabled = true;
+  try {
+    const res = await api('/api/debug/logs', { method: 'POST' });
+    const via = res && res.via ? '（' + res.via + '）' : '';
+    const missing = Array.isArray(res && res.files)
+      ? res.files.filter((file) => file && file.exists === false).length
+      : 0;
+    toast(missing ? '已打开终端日志' + via + '，' + missing + ' 个日志尚未生成' : '已打开终端日志' + via);
+  } catch (err) {
+    const command = err && err.data && err.data.command;
+    if (command) {
+      const ok = await copyPlainText(command);
+      toast(ok ? '没有找到可用终端，已复制手动命令到剪贴板' : '没有找到可用终端：' + err.message);
+    } else {
+      toast((err && err.message) || '打开失败');
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+$('#btn-logs')?.addEventListener('click', openLogTerminal);
+$('#btn-diag-terminal')?.addEventListener('click', openLogTerminal);
+
+$('#btn-refresh')?.addEventListener('click', refreshNow);
+$('#btn-eval-search')?.addEventListener('click', searchEvaluation);
+$('#eval-query')?.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') { event.preventDefault(); searchEvaluation(); }
+});
+$('#btn-eval-start')?.addEventListener('click', startEvaluationJob);
+$('#btn-eval-cancel')?.addEventListener('click', cancelEvaluationJob);
+$('#eval-detail-modal')?.addEventListener('click', (event) => {
+  if (event.target && event.target.id === 'eval-detail-modal') closeEvalDetail();
+});
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && evalState.detail) closeEvalDetail();
+  if (event.key === 'Escape' && diagState.open) closeDiagnostics();
+  if (event.key === 'Escape' && lxView.sourceOpen) {
+    lxView.sourceOpen = false;
+    applySourcePickerOpen();
+  }
+});
+$$('[data-eval-platform]').forEach((btn) => btn.addEventListener('click', () => setEvalPlatform(btn.dataset.evalPlatform)));
+$$('.tab').forEach((tab) => tab.addEventListener('click', () => switchPage(tab.dataset.page)));
+window.addEventListener('hashchange', () => {
+  const page = normalizePage(location.hash);
+  if (page !== currentPage) switchPage(page, { silentHash: true });
 });
 
 /* ---------------- 下载队列 ---------------- */
@@ -712,9 +2841,13 @@ document.getElementById('btn-clear-downloads')?.addEventListener('click', async 
   } catch (err) { toast('清空失败：' + err.message); }
 });
 
+const initialPage = normalizePage(location.hash);
+switchPage(initialPage, { silentHash: true });
 refresh().catch((err) => {
-  document.body.insertAdjacentHTML('afterbegin', '<div class="card err">无法连接本地服务：' + esc(err.message) + '</div>');
+  showGlobalError(err);
+  setConnection(false, '离线');
 });
+initEvaluation().catch(() => {});
 </script>
 </body>
 </html>

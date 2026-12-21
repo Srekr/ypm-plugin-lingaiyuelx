@@ -1,9 +1,12 @@
 // 多音源播放器插件：网易云 + QQ 音乐共用一个入口，id 用「provider:原始id」区分。
 // 宿主只把 id 原样回传，所以命名空间是唯一能区分来源的办法。
+import { markDiagnostic } from './shared/diag-log.js';
 import * as netease from './providers/netease/api.js';
 import * as qq from './providers/qq/api.js';
 import { encode, decode, PROVIDERS } from './shared/ids.js';
 import { scoped } from './shared/storage.js';
+import { normalizeQualityMode, qualityModeBand, normalizeCoreQuality, qualityLabel } from './shared/audio-probe.js';
+import * as accountStore from './shared/accounts.js';
 import { t } from './shared/i18n.js';
 import * as luoxue from './shared/luoxue.js';
 // 副作用导入：模块加载时把 Web 控制台拉起来，宿主关插件它就跟着结束
@@ -11,8 +14,11 @@ import './shared/console-launcher.js';
 
 const registry = { netease, qq };
 const LABEL = { netease: '网易云音乐', qq: 'QQ 音乐' };
+const PLATFORM_TAG = { netease: '网易云音乐', qq: 'QQ音乐' };
+const CONSOLE_URL = 'http://127.0.0.1:47801';
 /** 搜索默认查哪些音源；网易云作为主音源，官方优先 */
 const PRIMARY = 'netease';
+const SEARCH_MODES = ['auto', 'alternate', 'netease', 'qq'];
 /** 搜索结果总量上限：超过就不再返回 more，避免宿主无限加载把内存撑爆 */
 const SEARCH_MAX_ITEMS = 300;
 
@@ -20,6 +26,7 @@ const SEARCH_MAX_ITEMS = 300;
 const MERGE_LIMIT = 40;
 
 const store = scoped('core');
+const neteaseStore = scoped('netease');
 /** 设置项 clearSessions 是自毁开关：读到 true 就清凭据，提示用户手动关掉 */
 function honorClear() {
   if (typeof host.setting !== 'function') return;
@@ -37,37 +44,27 @@ function honorClear() {
   console.warn('[multisource] 已清除全部登录凭据，请手动关闭「清除全部登录」开关');
 }
 const enabled = () => {
-  const raw = typeof host.setting === 'function' ? host.setting('fallback') : '';
-  return raw === 'true' || raw === '1';
+  if (typeof host === 'undefined' || typeof host.setting !== 'function') return true;
+  const raw = host.setting('fallback');
+  if (raw === false || raw === 0 || raw === 'false' || raw === '0') return false;
+  return true;
 };
 
-/** 音质：插件设置面板的全局项优先，其次控制台按平台存的项，都没有就是最好音质 */
-const QUALITY_LEVELS = ['standard', 'high', 'lossless', 'hires'];
 function readQuality(provider, fallback = '') {
-  const known = (value) => (QUALITY_LEVELS.includes(value) ? value : '');
   try {
     if (typeof host.setting === 'function') {
-      const global = known(host.setting('quality'));
+      const global = normalizeQualityMode(host.setting('quality'));
       if (global) return global;
-      const own = known(host.setting(provider + ':quality'));
+      const own = normalizeQualityMode(host.setting(provider + ':quality'));
       if (own) return own;
     }
-  } catch (_) { /* 设置读不到就用最好音质 */ }
-  return known(fallback) || 'hires';
+  } catch (_) { /* 设置读不到就用自动最高可用 */ }
+  return normalizeQualityMode(fallback) || 'auto_best';
 }
 
-// 音源集合固定为全部已登录的音源：没登录的那个在调用时会抛错并被跳过，
-// 所以不需要额外的开关让用户勾选。
-
-
-function activeSources() {
-  return PROVIDERS;
-}
-
-/** 首页候选顺序：primary 优先，其余按 sources */
 /**
  * 用户数据（歌单、喜欢的歌、收藏专辑）只显示当前账号所属的音源。
- * 不能用 activeSources()：那会合并两个平台的歌单，切换账号后看起来没变。
+ * 不合并两个平台的歌单，切换「使用平台」后数据跟着改变。
  * 没有当前账号时才退回全部音源。
  */
 function currentSources() {
@@ -76,11 +73,53 @@ function currentSources() {
   return [account, ...PROVIDERS.filter((x) => x !== account)];
 }
 
+function hasLocalLogin(name) {
+  try {
+    if (name === 'qq') {
+      const current = accountStore.current('qq');
+      return Boolean(current && current.credential && current.credential.musickey && !current.invalid);
+    }
+    if (name === 'netease') {
+      const cookies = neteaseStore.get('cookies');
+      return Boolean(cookies && cookies.MUSIC_U);
+    }
+  } catch (_) { /* 本地状态读不到时按未登录处理 */ }
+  return false;
+}
+
+function readSearchMode() {
+  try {
+    if (typeof host !== 'undefined' && typeof host.setting === 'function') {
+      const raw = String(host.setting('searchMode') || '').trim().toLowerCase();
+      if (SEARCH_MODES.includes(raw)) return raw;
+    }
+  } catch (_) { /* 设置读取失败时使用自动 */ }
+  return 'auto';
+}
+
+/**
+ * 搜索平台：
+ * - auto：只搜索「使用平台」选中的当前平台
+ * - alternate：同时搜索两个平台，已登录/当前平台优先并交替排列
+ * - netease / qq：只返回指定平台
+ */
+async function searchSources() {
+  const mode = readSearchMode();
+  if (mode === 'netease') return ['netease'];
+  if (mode === 'qq') return ['qq'];
+  if (mode === 'auto') return [activeAccountProvider() || PRIMARY];
+  const base = currentSources();
+  if (base.length < 2) return base;
+  const logged = [];
+  const others = [];
+  for (const name of base) (hasLocalLogin(name) ? logged : others).push(name);
+  return [...logged, ...others];
+}
+
 function homeOrder() {
-  // 首页只跟随当前账号：登的是哪个平台就用哪个平台的推荐。
+  // 首页发现严格跟随「使用平台」设置，不混入另一个平台。
   const account = activeAccountProvider();
-  if (!account) return PROVIDERS;
-  return [account, ...PROVIDERS.filter((x) => x !== account)];
+  return account ? [account] : PROVIDERS;
 }
 
 /**
@@ -116,6 +155,14 @@ const tagPlaylist = (provider, playlist) => playlist && {
   tracks: Array.isArray(playlist.tracks) ? playlist.tracks.map((x) => tagTrack(provider, x)) : playlist.tracks,
 };
 
+function withSearchPlatform(provider, entity) {
+  if (!entity || typeof entity !== 'object') return entity;
+  const key = PLATFORM_TAG[provider];
+  const label = key ? t(key) : '';
+  if (!label) return entity;
+  return { ...entity, name: '【' + label + '】' + String(entity.name || '') };
+}
+
 /** 当前要显示哪个音源的账号；被 signOut 隐藏的音源不进候选 */
 const hidden = () => {
   const raw = store.get('hiddenProviders');
@@ -134,7 +181,7 @@ export async function account() {
     try {
       const value = await registry[name].account();
       if (value) {
-        // 记下这次显示的是谁，signOut 才知道该摘掉哪一个
+        // 记下当前展示的音源，供账号切换与状态展示使用
         store.set('shownProvider', name);
         return { ...value, id: encode(name, value.id), name: value.name + ' · ' + LABEL[name] };
       }
@@ -143,35 +190,22 @@ export async function account() {
   return null;
 }
 
-/**
- * 宿主只有一个「登录」按钮，但插件里有两个账号体系。
- * 用设置项 signInProvider 决定这次登哪个，默认网易云；登完后切到另一个再点一次即可。
- */
-export async function signIn() {
-  honorClear();
-  const chosen = typeof host.setting === 'function' ? host.setting('signInProvider') : '';
-  const name = PROVIDERS.includes(chosen) ? chosen : PRIMARY;
-  const value = await registry[name].signIn();
-  // 记住最近登录的平台，下次默认用它
-  if (value) store.set('lastSignInProvider', name);
-  if (!value) return value;
-  // 登录成功就把这个音源从隐藏列表里放出来，否则刚登完仍然看不到
-  const list = hidden().filter((x) => x !== name);
-  store.set('hiddenProviders', list);
-  store.set('shownProvider', name);
-  return { ...value, id: encode(name, value.id), name: value.name + ' · ' + LABEL[name] };
+function openConsole() {
+  if (typeof host !== 'undefined' && typeof host.openURL === 'function') {
+    host.openURL(CONSOLE_URL);
+  }
 }
 
-/**
- * 宿主只有一个按钮，登了 A 就没法登 B。所以这里的「退出登录」只把当前音源
- * 从显示里摘掉，凭据留在 storage 里；设置项 signInProvider 切到另一个音源再点登录即可。
- * 真要删凭据用「清除全部登录」开关（见 clearSessions）。
- */
+/** 宿主只有一个「登录」按钮，统一打开账号管理控制台，由用户在控制台选择平台登录。 */
+export async function signIn() {
+  honorClear();
+  openConsole();
+  throw Object.assign(new Error(t('已打开账号管理控制台，请在那里选择平台登录，完成后重新加载插件')), { code: 'setup' });
+}
+
+/** 账号切换与退出都在控制台完成；「退出登录」按钮只负责打开控制台，不静默隐藏账号。 */
 export function signOut() {
-  const shown = store.get('shownProvider');
-  const name = PROVIDERS.includes(shown) ? shown : PRIMARY;
-  const list = hidden();
-  if (!list.includes(name)) store.set('hiddenProviders', [...list, name]);
+  openConsole();
 }
 
 /** 设置项 clearSessions 打开时，把所有音源的凭据真正删掉 */
@@ -189,7 +223,7 @@ export function clearSessions() {
 /** 单个音源的音乐库/搜索入口；id 全部加命名空间 */
 export async function search({ query = '', kind = 'tracks', offset = 0, provider = '' }) {
   // 当前账号所属音源排第一，它的结果会出现在最前面
-  const names = provider ? [provider] : currentSources();
+  const names = provider ? [provider] : await searchSources();
   const start = Math.max(0, Number(offset) || 0);
   // 每个音源分一半配额：合并后总数稳定在 MERGE_LIMIT 以内。
   // 不这么做的话两个音源各返回 40 条、合并 80 条，宿主翻十几页就是上千条 DOM，
@@ -211,7 +245,7 @@ export async function search({ query = '', kind = 'tracks', offset = 0, provider
     }
     const list = result?.[kind] || [];
     const tag = { tracks: tagTrack, albums: tagAlbum, artists: tagArtist, playlists: tagPlaylist }[kind];
-    buckets.push(list.slice(0, quota).map((x) => tag(name, x)));
+    buckets.push(list.slice(0, quota).map((x) => withSearchPlatform(name, tag(name, x))));
     if (result?.more) more = true;
     if (typeof result?.total === 'number') total += result.total;
   }
@@ -238,9 +272,10 @@ export async function search({ query = '', kind = 'tracks', offset = 0, provider
   return { [kind]: page, more: (page.length === 0 || beyond) ? false : more, total: Math.min(total || page.length, SEARCH_MAX_ITEMS) };
 }
 
-export async function suggest({ query = '' }) {
+export async function suggest({ query = '', provider = '' }) {
   const all = [];
-  for (const name of activeSources()) {
+  const names = provider ? [provider] : await searchSources();
+  for (const name of names) {
     try { all.push(...await registry[name].suggest({ query })); } catch (_) { /* 忽略单源失败 */ }
   }
   return [...new Set(all)].slice(0, 10);
@@ -256,17 +291,47 @@ export async function home() {
   throw Object.assign(new Error(t('没有可用的音源')), { code: 'setup' });
 }
 
+function retagChoice(provider, choice) {
+  if (!choice || typeof choice !== 'object') return choice;
+  const out = { ...choice };
+  if (typeof choice.page === 'string') {
+    const value = choice.page;
+    out.page = value.startsWith(provider + ':') ? value : provider + ':' + value;
+  }
+  if (Array.isArray(choice.groups)) {
+    out.groups = choice.groups.map((group) => ({
+      ...group,
+      options: Array.isArray(group.options) ? group.options.map((option) => retagChoice(provider, option)) : group.options,
+    }));
+  }
+  if (Array.isArray(choice.options)) out.options = choice.options.map((option) => retagChoice(provider, option));
+  return out;
+}
+
 function retagPage(provider, page) {
   if (!page || typeof page !== 'object') return page;
   const out = { ...page };
+  if (Array.isArray(page.tabs)) out.tabs = page.tabs.map((tab) => retagChoice(provider, tab));
+  if (Array.isArray(page.filters)) {
+    out.filters = page.filters.map((row) => Array.isArray(row) ? row.map((item) => retagChoice(provider, item)) : row);
+  }
   if (Array.isArray(page.sections)) {
-    out.sections = page.sections.map((section) => ({
-      ...section,
-      tracks: section.tracks?.map((x) => tagTrack(provider, x)),
-      albums: section.albums?.map((x) => tagAlbum(provider, x)),
-      artists: section.artists?.map((x) => tagArtist(provider, x)),
-      playlists: section.playlists?.map((x) => tagPlaylist(provider, x)),
-    }));
+    out.sections = page.sections.map((section) => {
+      const next = { ...section };
+      if (Array.isArray(section.tracks)) next.tracks = section.tracks.map((x) => tagTrack(provider, x));
+      if (Array.isArray(section.albums)) next.albums = section.albums.map((x) => tagAlbum(provider, x));
+      if (Array.isArray(section.artists)) next.artists = section.artists.map((x) => tagArtist(provider, x));
+      if (Array.isArray(section.playlists)) next.playlists = section.playlists.map((x) => tagPlaylist(provider, x));
+      if (Array.isArray(section.links)) next.links = section.links.map((x) => retagChoice(provider, x));
+      if (Array.isArray(section.modes)) {
+        next.modes = section.modes.map((mode) => ({
+          ...mode,
+          playlist: mode.playlist ? encode(provider, mode.playlist) : mode.playlist,
+          tracks: Array.isArray(mode.tracks) ? mode.tracks.map((x) => tagTrack(provider, x)) : mode.tracks,
+        }));
+      }
+      return next;
+    });
   }
   return out;
 }
@@ -442,7 +507,11 @@ export async function stream({ id: value, quality = 'high' }) {
     // 先用官方 ID 问第三方音源：当前平台有这首歌的 ID，
     // 第三方音源往往支持同一个平台，能直接换到可播地址。
     // 这条比「按歌名去别的平台搜」准确得多，不会搜错版本。
-    const direct = await tryLuoxueWithId(provider, id, quality).catch(() => null);
+    const officialError = e && e.message ? e.message : '';
+    const direct = await tryLuoxueWithId(provider, id, quality, officialError).catch(async (err) => {
+      await luoxue.notifyFinalFailure({ trackId: value }, (err && err.message) || officialError);
+      return null;
+    });
     if (direct) return direct;
 
     // 官方 ID 这条路也失败，直接报原始错误。
@@ -451,13 +520,23 @@ export async function stream({ id: value, quality = 'high' }) {
   }
 
   /** 用当前平台的官方 ID 直接向洛雪音源要地址 */
-  async function tryLuoxueWithId(provider, id, quality) {
-    if (!luoxue.listScripts().length) return null;
+  async function tryLuoxueWithId(provider, id, quality, officialError = '') {
+    const notice = { trackId: value };
+    if (!luoxue.listScripts().length) {
+      await luoxue.notifyFinalFailure(notice, officialError);
+      return null;
+    }
     const detail = await describe(provider, id).catch(() => null);
-    if (!detail) return null;
+    if (!detail) {
+      await luoxue.notifyFinalFailure(notice, officialError);
+      return null;
+    }
     // 洛雪音源的平台代号：网易云 wy / QQ tx / 酷我 kw / 酷狗 kg
     const code = { netease: 'wy', qq: 'tx' }[provider];
-    if (!code) return null;
+    if (!code) {
+      await luoxue.notifyFinalFailure(notice, officialError);
+      return null;
+    }
     const musicInfo = {
       name: detail.title, singer: detail.artist, title: detail.title, artist: detail.artist,
       interval: detail.duration, duration: detail.duration,
@@ -465,28 +544,66 @@ export async function stream({ id: value, quality = 'high' }) {
       HQFileHash: '', SQFileHash: '',
       source: code,
     };
-    // 回落也要跟随设置：洛雪按 128k / 320k / flac / flac24bit 分档，
-    // 以前写死 320k，等于把用户选的 Hi-Res 悄悄降级。
-    const band = {
-      standard: '128k',
-      high: '320k',
-      lossless: 'flac',
-      hires: 'flac24bit',
-    }[readQuality(provider, quality)] || '320k';
-    const hit = await luoxue.resolveUrlWithId({ musicInfo, source: code, quality: band });
+    // 回落跟随设置：自动档进入策略判断，固定档位只走对应档位的路由表且不降级。
+    const mode = readQuality(provider, quality);
+    const band = qualityModeBand(mode);
+    const hit = await luoxue.resolveUrlWithId({
+      musicInfo, source: code, quality: band, mode,
+      notice,
+      officialError,
+    });
     if (!hit) return null;
-    console.warn('[fallback] ' + detail.title + ' 用官方 ID 从「' + hit.from + '」取到地址（' + band + '）');
-    // 按实际拿到的地址回报：脚本给 flac 时不能再写 mp3/320k，否则界面显示的是假的
+    const losslessBands = ['flac', 'flac24bit', 'hires', 'atmos', 'atmos_plus', 'master'];
+    const knownBands = ['low', '128k', '192k', '320k', ...losslessBands];
+    const effective = knownBands.includes(hit.type) ? hit.type : band;
     const ext = (String(hit.url).split('?')[0].match(/\.(flac|mp3|m4a|ogg|aac)$/i) || [])[1] || '';
-    const type = ext ? ext.toLowerCase() : 'mp3';
-    const lossless = type === 'flac';
+    const lossless = ext.toLowerCase() === 'flac' || losslessBands.includes(effective);
+    const type = ext ? ext.toLowerCase() : (lossless ? 'flac' : 'mp3');
+    const actualCore = normalizeCoreQuality(effective);
+    const sameBand = actualCore === normalizeCoreQuality(band);
+    const downgradeNote = !sameBand && hit.type ? '，请求 ' + qualityLabel(band) + '，实际 ' + qualityLabel(hit.type) : '';
+    console.warn('[fallback] ' + detail.title + ' 用官方 ID 从「' + hit.from + '」取到地址（' +
+      qualityLabel(effective) + downgradeNote + '）');
     return {
       url: hit.url,
       type,
-      quality: lossless ? (band === 'flac24bit' ? 'hires' : 'lossless') : (band === '128k' ? 'standard' : 'high'),
-      bitRate: lossless ? (band === 'flac24bit' ? 9216000 : 1411200) : (band === '128k' ? 128000 : 320000),
+      quality: lossless ? 'lossless' : (actualCore === '128k' ? 'standard' : 'high'),
+      bitRate: lossless ? 1411200
+        : (effective === 'low' ? 64000 : effective === '128k' ? 128000 : effective === '192k' ? 192000 : 320000),
     };
   }
+}
+
+/** 预取歌曲真正开始播放时补发命中提示；前台取址不依赖这里。 */
+export function playback({ track } = {}) {
+  if (!track || track.id == null) return;
+  luoxue.consumePendingHit(track.id);
+}
+
+function eventTarget(track) {
+  if (!track || track.id == null) return null;
+  const { provider, id } = decode(track.id);
+  if (!provider) return null;
+  const api = registry[provider];
+  return api ? { provider, api, id } : null;
+}
+
+export async function nowPlaying({ track } = {}) {
+  const target = eventTarget(track);
+  if (!target || typeof target.api.nowPlaying !== "function") return;
+  return target.api.nowPlaying({ track: { ...track, id: target.id, source: target.provider } });
+}
+
+export async function scrobble({ track, startedAt, played } = {}) {
+  const target = eventTarget(track);
+  if (!target || typeof target.api.scrobble !== "function") return;
+  return target.api.scrobble({ track: { ...track, id: target.id, source: target.provider }, startedAt, played });
+}
+
+export async function playEnded({ track, startedAt, played } = {}) {
+  const target = eventTarget(track);
+  if (!target || typeof target.api.playEnded !== "function") return;
+  return target.api.playEnded({ track: { ...track, id: target.id, source: target.provider }, startedAt, played });
 }
 
 /** 回落需要歌名和时长，而 stream 只拿到 id，所以查一次详情 */
@@ -498,14 +615,17 @@ async function describe(provider, id) {
 /** 账号管理：给控制台用，宿主 UI 不调用 */
 
 /** 洛雪音源管理：导入 / 列出 / 删除，由控制台调用 */
-export async function importSource({ name, source }) {
-  return luoxue.importScript(name, source);
+export async function importSource({ name, source, meta }) {
+  return luoxue.importScript(name, source, meta || {});
 }
-export async function importSourceFromUrl({ name, url }) {
-  return luoxue.importFromUrl(name, url);
+export async function importSourceFromUrl({ name, url, meta }) {
+  return luoxue.importFromUrl(name, url, meta || {});
 }
 export function listSources() {
   return luoxue.listScripts();
+}
+export async function getLoadedSourcesForHealth() {
+  return luoxue.getLoadedSources();
 }
 export function reorderSources({ names }) {
   return luoxue.setOrder(names);
@@ -533,9 +653,10 @@ export function removeAccount({ provider, id }) {
 }
 
 export function trackMenu({ track }) {
-  const { provider } = decode(track?.id);
+  const { provider, id } = decode(track?.id);
   const api = registry[provider || PRIMARY];
-  const result = api?.trackMenu ? api.trackMenu({ track }) : [];
+  const rawTrack = track ? { ...track, id, ...(provider ? { source: provider } : {}) } : track;
+  const result = api?.trackMenu ? api.trackMenu({ track: rawTrack }) : [];
   // 菜单打开时不能联网，这里只加条目；直链在 menuAction 里现取。
   const items = Array.isArray(result) ? result : (result?.items || []);
   const extras = [];
@@ -552,12 +673,12 @@ export function trackMenu({ track }) {
   return result;
 }
 
-/** 下载：把歌曲信息交给本地控制台，由 Node 以最高音质取直链并流式落盘到音乐文件夹。
+/** 下载：把歌曲信息交给本地控制台，由 Node 以最高可用音质取直链并流式落盘。
  *  插件沙箱不能写任意文件、也有 32MB / 30 秒限制，所以必须走控制台。 */
 async function requestDownload(track) {
   const artists = Array.isArray(track?.artists) ? track.artists.map((a) => a?.name).filter(Boolean) : [];
   try {
-    const res = await fetch('http://127.0.0.1:47800/api/download', {
+    const res = await fetch(`${CONSOLE_URL}/api/download`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -593,8 +714,11 @@ export async function menuAction(args) {
       return { toast: e?.message || t('复制直链失败') };
     }
   }
-  const { provider, api } = target(args?.track?.id);
-  return api.menuAction ? api.menuAction(args) : {};
+  const parsed = decode(args?.track?.id);
+  const { provider, api, id } = target(args?.track?.id);
+  if (typeof api.menuAction !== "function") return {};
+  const track = args?.track ? { ...args.track, id, ...(parsed.provider ? { source: provider } : {}) } : args?.track;
+  return api.menuAction({ ...args, track });
 }
 
 /**
@@ -608,3 +732,5 @@ export async function station({ id: value = "", seed = "" } = {}) {
   if (!api || typeof api.station !== "function") throw Object.assign(new Error("这个音源没有电台"), { code: "unsupported" });
   return api.station({ id: value, seed });
 }
+
+markDiagnostic('loaded', '插件模块已加载，控制台诊断日志已开启');

@@ -2,8 +2,9 @@
 // 这样 Web 控制台能直接复用插件自己的 provider 代码，不必重写登录/加密逻辑。
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 /**
  * @param {object} opts
@@ -15,32 +16,110 @@ import path from 'node:path';
 export function installHost({ dataDir, pluginDir, getSettings, onPrompt, onLog }) {
   const storageFile = path.join(dataDir, 'storage.json');
   let store = new Map();
-  if (existsSync(storageFile)) {
+  let lastText = null;
+
+  const loadDisk = (reportError = false) => {
+    let text;
     try {
-      for (const [k, v] of Object.entries(JSON.parse(readFileSync(storageFile, 'utf8')))) store.set(k, v);
+      text = readFileSync(storageFile, 'utf8');
     } catch (e) {
-      onLog?.('storage.json 解析失败，按空处理: ' + e.message);
+      if (e && e.code === 'ENOENT') {
+        store = new Map();
+        lastText = null;
+      } else if (reportError) {
+        onLog?.('读取 storage.json 失败: ' + e.message);
+      }
+      return;
     }
-  }
-  let flushTimer = null;
-  const flush = () => {
-    if (flushTimer) return;
-    // 合并写入，避免扫码轮询时每秒落盘十几次
-    flushTimer = setTimeout(() => {
-      flushTimer = null;
-      mkdirSync(dataDir, { recursive: true });
-      writeFileSync(storageFile, JSON.stringify(Object.fromEntries(store)), 'utf8');
-    }, 200);
+    if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
+    if (text === lastText) return;
+    try {
+      const parsed = JSON.parse(text);
+      store = new Map(parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? Object.entries(parsed) : []);
+      lastText = text;
+    } catch (e) {
+      if (reportError) onLog?.('storage.json 解析失败，按空处理: ' + e.message);
+    }
+  };
+
+  const writeNow = () => {
+    mkdirSync(dataDir, { recursive: true });
+    const text = JSON.stringify(Object.fromEntries(store));
+    writeFileSync(storageFile, text, 'utf8');
+    lastText = text;
+  };
+  loadDisk(true);
+
+  const getValue = (key) => {
+    loadDisk();
+    return store.get(key);
+  };
+  const setValue = (key, value) => {
+    loadDisk();
+    store.set(key, value);
+    writeNow();
+  };
+  const removeValue = (key) => {
+    loadDisk();
+    store.delete(key);
+    writeNow();
   };
   const flushNow = () => {
-    if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
-    mkdirSync(dataDir, { recursive: true });
-    writeFileSync(storageFile, JSON.stringify(Object.fromEntries(store)), 'utf8');
+    loadDisk();
+    writeNow();
   };
 
   const children = new Set();
+  const filesRoot = path.join(dataDir, 'files');
+
+  function fileTarget(name) {
+    const raw = String(name ?? '');
+    const parts = raw.split(/[\\/]/);
+    if (!raw || raw.includes(':') || path.isAbsolute(raw) ||
+      parts.some((part) => !part || part === '.' || part === '..')) {
+      throw new Error('files: invalid name: ' + raw);
+    }
+    return path.join(filesRoot, ...parts);
+  }
+
+  function toBytes(data) {
+    if (typeof data === 'string') return Buffer.from(data, 'utf8');
+    if (data instanceof ArrayBuffer) return Buffer.from(data);
+    if (ArrayBuffer.isView(data)) return Buffer.from(data.buffer, data.byteOffset, data.byteLength);
+    throw new TypeError('files: data must be a string or bytes');
+  }
+
+  const files = {
+    write(name, data) {
+      const file = fileTarget(name);
+      mkdirSync(path.dirname(file), { recursive: true });
+      const temp = file + '.' + process.pid + '.tmp';
+      writeFileSync(temp, toBytes(data));
+      renameSync(temp, file);
+      return pathToFileURL(file).href;
+    },
+    read(name) {
+      const file = fileTarget(name);
+      if (!existsSync(file)) return null;
+      return new Uint8Array(readFileSync(file));
+    },
+    readText(name) {
+      const file = fileTarget(name);
+      if (!existsSync(file)) return null;
+      return readFileSync(file, 'utf8');
+    },
+    url(name) {
+      const file = fileTarget(name);
+      return existsSync(file) ? pathToFileURL(file).href : null;
+    },
+    remove(name) {
+      const file = fileTarget(name);
+      try { unlinkSync(file); } catch (e) { if (!e || e.code !== 'ENOENT') throw e; }
+    },
+  };
 
   globalThis.host = {
+    __console: true,
     platform: process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'darwin' : 'linux',
     arch: process.arch === 'x64' ? 'amd64' : process.arch,
     dir: pluginDir,
@@ -49,10 +128,11 @@ export function installHost({ dataDir, pluginDir, getSettings, onPrompt, onLog }
     t: (message) => message,
     language: () => 'zh-CN',
     storage: {
-      get: (k) => store.get(k),
-      set: (k, v) => { store.set(k, v); flush(); },
-      remove: (k) => { store.delete(k); flush(); },
+      get: getValue,
+      set: setValue,
+      remove: removeValue,
     },
+    files,
     crypto: {
       md5: (t) => crypto.createHash('md5').update(String(t), 'utf8').digest('hex'),
       aesEcbEncrypt: (key, text) => {
@@ -113,9 +193,13 @@ export function installHost({ dataDir, pluginDir, getSettings, onPrompt, onLog }
   };
 
   return {
+    files,
     storage: {
-      dump: () => Object.fromEntries(store),
-      keys: () => [...store.keys()],
+      get: getValue,
+      set: setValue,
+      remove: removeValue,
+      dump: () => { loadDisk(); return Object.fromEntries(store); },
+      keys: () => { loadDisk(); return [...store.keys()]; },
       flush: flushNow,
     },
     killAll: () => { for (const c of children) { try { c.kill(); } catch { /* 已结束 */ } } },
